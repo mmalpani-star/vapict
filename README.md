@@ -212,11 +212,11 @@ Interactive docs: http://localhost:8000/docs
 
 ## Deployment (Vercel)
 
-Live at **https://vadict.vercel.app**. Two Vercel projects are linked to this repo and redeploy on every push to `main`:
+Live at **https://vapict-app.vercel.app** (also https://vadict.vercel.app). Two Vercel projects are linked to this repo and redeploy on every push to `main`:
 
 | Project | Root | What |
 |---|---|---|
-| `vadict` | `frontend/` | Next.js site; `NEXT_PUBLIC_API_URL` points at the API project |
+| `vapict` | `frontend/` | Next.js site; `NEXT_PUBLIC_API_URL` points at the API project |
 | `vadict-api` | `backend/` | FastAPI as a Python function (`backend/index.py`); demo DB + models live in `/tmp` and are seeded/trained on a cold start (a few seconds) |
 
 Because the API is serverless, demo state is per instance and resets when an instance is recycled.
