@@ -1,46 +1,62 @@
 "use client";
 
-import { Activity } from "lucide-react";
 import type { LungCard } from "@/lib/types";
-import { Card, Delta } from "./ui";
+import { GUIDE, type FocusKey } from "@/lib/focus";
+import { Delta, RailModule, useFlash } from "./ui";
 
-const DRIVER_COLORS = ["#ff5c72", "#ff8a7a", "#ffb3a0", "#6b6b76", "#45454d"];
-
-export default function LungImpactCard({ data, prev }: { data: LungCard; prev?: LungCard }) {
-  const drivers = data.drivers.filter((d) => d.share > 0.01);
+export default function LungImpactCard({
+  data,
+  prev,
+  focus,
+  onFocus,
+  guide,
+}: {
+  data: LungCard;
+  prev?: LungCard;
+  focus: FocusKey;
+  onFocus: (k: FocusKey) => void;
+  guide: boolean;
+}) {
+  const flash = useFlash(data.loss_pct);
+  const top = data.drivers.filter((d) => d.share > 0.01).slice(0, 3);
   return (
-    <Card icon={Activity} label="Lung impact" accent="#ff5c72" model={data.model} tag="GBM · ablation" pulseKey={data.loss_pct} delay={40}>
+    <RailModule
+      index={1}
+      id="lung"
+      title="Lung impact"
+      focus={focus}
+      onFocus={onFocus}
+      guide={guide}
+      guideText={GUIDE.lung}
+      meta={
+        <>
+          Typical vaper −{data.cohort_median_loss_pct.toFixed(1)}% · gradient-boosted model, per-habit ablation · {data.disclaimer}
+        </>
+      }
+    >
       <div className="flex items-baseline">
-        <span className="text-[52px] leading-none font-semibold tracking-tight text-lung tnum">−{data.loss_pct.toFixed(1)}%</span>
+        <span className={`font-mono text-[76px] leading-[0.9] font-medium tracking-[-0.04em] tabular-nums sm:text-[92px] ${flash}`}>
+          −{data.loss_pct.toFixed(1)}
+          <span className="text-[0.5em] text-mute">%</span>
+        </span>
         <Delta value={data.loss_pct} prev={prev?.loss_pct} />
       </div>
-      <p className="mt-1 text-sm text-mute">estimated respiratory efficiency</p>
+      <p className="mt-2 font-mono text-[11px] tracking-[0.12em] text-mute uppercase">Est. respiratory efficiency</p>
 
-      <p className="mt-4 text-[15px] leading-snug text-zinc-100">{data.reason}</p>
-
-      {/* Attribution bar: share of the modeled loss explained by each habit */}
-      <div className="mt-4 flex h-2 w-full overflow-hidden rounded-full bg-panel-2">
-        {drivers.map((d, i) => (
-          <div
-            key={d.feature}
-            title={`${d.label}: ${d.contribution_pct.toFixed(2)} pts`}
-            className="h-full transition-[width] duration-700"
-            style={{ width: `${d.share * 100}%`, background: DRIVER_COLORS[i] }}
-          />
-        ))}
-      </div>
-      <ul className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-mute">
-        {drivers.slice(0, 4).map((d, i) => (
-          <li key={d.feature} className="flex items-center gap-1.5">
-            <span className="h-1.5 w-1.5 rounded-full" style={{ background: DRIVER_COLORS[i] }} />
-            {d.label} <span className="text-zinc-300 tnum">{d.value}</span>
-          </li>
-        ))}
-      </ul>
-
-      <p className="mt-4 border-t border-line pt-3 text-[11px] text-dim">
-        Typical user: −{data.cohort_median_loss_pct.toFixed(1)}% · {data.disclaimer}
+      <p className="mt-5 text-[17px] leading-snug text-paper">
+        <span className="text-signal">→</span> {data.reason}
       </p>
-    </Card>
+
+      <dl className="mt-5 grid grid-cols-3 border-t border-hair pt-3 font-mono text-[11px]">
+        {top.map((d) => (
+          <div key={d.feature}>
+            <dt className="text-dim uppercase">{d.label}</dt>
+            <dd className="mt-0.5 text-paper tabular-nums">
+              {d.value} <span className="text-dim">· {(d.share * 100).toFixed(0)}%</span>
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </RailModule>
   );
 }

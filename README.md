@@ -36,13 +36,29 @@ cd frontend && npm install && npm run dev
 
 Set `VAPICT_OFFLINE=1` to skip the live RSS fetch (curated studies are always available). Set `NEXT_PUBLIC_API_URL` if the API is not on `localhost:8000`.
 
+## The interface
+
+The UI is styled like a piece of industrial hardware rather than a SaaS dashboard: matte obsidian `#0A0A0B`, off-white ink `#F4F4F5`, monospace tabular numerals, 1px hairline rules, and one signal accent, international orange `#FF4D2D`.
+
+* **3D stage (left, 55%):** an interactive model of the device (`react-three-fiber` + `drei`: `useGLTF`, `<Environment preset="city">` with an offline studio-light fallback, `<ContactShadows>`, damped orbit and idle levitation). The model is wired to live state:
+  * **Puff / binge:** recoil tilt, an orange glow ring that traces the mouthpiece base, and rising vapor wisps sized by `puff_duration_ms`.
+  * **Battery:** the front display panel and rim light glow emerald above 50%, amber at 20–50%, and pulsing crimson below 20%. The glow breathes harder during an active craving window.
+  * **Camera presets:** clicking a module swings the camera to it: a macro on the airway (lung), a side profile (cravings), a top-down tilt (run-out), an isometric view (cohort) and a low hero shot (evidence).
+  * **HUD corners:** cell voltage, pod and LED state; a live puff counter; a ticker of raw GATT hex bytes; compact simulator triggers.
+* **Editorial rail (right, 45%):** five borderless, numbered modules: oversized readouts, a 24h craving timeline, model-vs-constant-rate run-out bars, the cohort distribution curve with the top-10% cut-off, and an evidence footnote with a PubMed link.
+* **Guide:** the header button opens a plain-English walkthrough and turns on "In plain English" notes inside each module, for non-technical viewers.
+* **Deep links for presenting:** `?focus=lung|relapse|runout|cohort|news` and `?guide=1` (`&drawer=0` keeps the drawer closed).
+
+3D model: ["Vape BerryCloud Conzept"](https://sketchfab.com/3d-models/vape-berrycloud-conzept-6bd202815aeb49b982e0ae3d89269b4e) by Fabio Rinaldo Roloff, licensed [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/). It ships in `frontend/public/models/vape.glb`.
+
 ## 60-second demo script
 
 1. Open the dashboard. The status bar shows the paired **Vapict Pod S1** over a simulated GATT link, with voltage, wattage and puffs today.
-2. Open **BLE simulator** (bottom right) and tap **Binge burst**. Thirteen 18-byte GATT packets stream through the real decode/CRC pipeline (hex shown in the log). Lung impact, cohort rank and run-out time all recalculate, and each changed card flashes with a delta chip.
-3. Tap **+6 hours** a few times. The simulated clock advances and the user puffs naturally along their own circadian curve. When you reach a craving window it turns **Active** and counts down to its end.
-4. Point at the run-out card. The forecaster expects the battery to die *inside* tonight's craving window. A naive constant-rate estimate would be about 2 hours late.
-5. **Charge** / **New pod** send status heartbeats. **Reset demo** regenerates 30 days of history and retrains the models.
+2. Tap **BINGE** on the stage. The device recoils, the mouthpiece ring flares orange, and vapor rises while 10–16 real 18-byte GATT packets scroll through the hex ticker. Lung impact, cohort rank and run-out time recalculate, and changed readouts flash with a ▲ delta.
+3. Tap **+6H** a few times. The simulated clock advances and the user puffs naturally along their own circadian curve. As the battery drains, the device LED shifts from emerald to amber to pulsing crimson. When you reach a craving window it turns **Active** and counts down to its end.
+4. Click any module on the right to swing the camera to the matching part of the device. Press **Guide** for the plain-English version.
+5. Point at the run-out module. The forecaster expects the battery to die *inside* tonight's craving window. A naive constant-rate estimate would be about 2 hours late.
+6. **CHG** / **POD** send status heartbeats. **RST** regenerates 30 days of history and retrains the models.
 
 ---
 
@@ -54,9 +70,9 @@ Set `VAPICT_OFFLINE=1` to skip the live RSS fetch (curated studies are always av
  │ (optional)   │                        │                     ├─▶ decode + CRC-8 ─▶ SQLite ble_packets  │
  └──────────────┘                        │ POST /api/ble/simulate | fast-forward | charge | swap-pod     │
  ┌──────────────┐                        │     (BleSimulator: physics + behaviour model ─▶ encode)       │
- │ Next.js UI   │◀── GET /api/dashboard ─│                                                               │
- │ 5 cards +    │    every 4 s           │  inference.build_dashboard():                                 │
- │ sim drawer   │                        │   features ─▶ LungImpactModel ─▶ RelapseWindowDetector        │
+ │ Next.js + R3F│◀── GET /api/dashboard ─│                                                               │
+ │ 3D stage +   │    every 4 s           │  inference.build_dashboard():                                 │
+ │ 5-module rail│                        │   features ─▶ LungImpactModel ─▶ RelapseWindowDetector        │
  └──────────────┘                        │            ─▶ DepletionForecaster ─▶ CohortPercentileRanker   │
                                          │            ─▶ NewsCurator                                     │
                                          └───────────────────────────────────────────────────────────────┘
@@ -79,10 +95,11 @@ vapict/
 │   │   └── routers/             dashboard.py, ble.py
 │   └── tests/test_ml_and_api.py
 └── frontend/src/
-    ├── app/page.tsx             mobile-first 5-card dashboard, polling, Web Bluetooth pairing
-    ├── components/              BleStatusHeader, LungImpactCard, RelapseWindowsCard, BatteryLifeCard,
-    │                            PercentileCard, DailyNewsCard, BleSimulatorDrawer
-    └── lib/                     api.ts, ble.ts (Web Bluetooth), types.ts
+    ├── app/page.tsx             split layout (3D stage + editorial rail), polling, puff signals, Web Bluetooth
+    ├── components/              VapeStage3D (R3F scene), StageHud, GuideDrawer, BleStatusHeader,
+    │                            LungImpactCard, RelapseWindowsCard, BatteryLifeCard, PercentileCard, DailyNewsCard
+    └── lib/                     api.ts, ble.ts (Web Bluetooth), focus.ts (camera keys + guide copy), led.ts, types.ts
+public/models/vape.glb           CC BY 3D model
 ```
 
 ## BLE GATT profile

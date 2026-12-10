@@ -1,79 +1,68 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { LucideIcon } from "lucide-react";
+import type { FocusKey } from "@/lib/focus";
 
-/** Card shell: icon + eyebrow label, optional model tag, flashes when `pulseKey` changes. */
-export function Card({
-  icon: Icon,
-  label,
-  accent,
-  model,
-  tag,
-  pulseKey,
-  className = "",
-  delay = 0,
+/**
+ * Borderless editorial module for the right rail. Hairline-separated,
+ * numbered, and clickable to focus the 3D camera on the related hardware.
+ */
+export function RailModule({
+  index,
+  id,
+  title,
+  focus,
+  onFocus,
+  guide,
+  guideText,
+  meta,
   children,
 }: {
-  icon: LucideIcon;
-  label: string;
-  accent: string;
-  model?: string;
-  tag?: string;
-  pulseKey?: string | number;
-  className?: string;
-  delay?: number;
+  index: number;
+  id: FocusKey;
+  title: string;
+  focus: FocusKey;
+  onFocus: (k: FocusKey) => void;
+  guide: boolean;
+  guideText: string;
+  meta?: React.ReactNode;
   children: React.ReactNode;
 }) {
-  const [flash, setFlash] = useState(false);
-  const first = useRef(true);
-  useEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
-    setFlash(true);
-    const t = setTimeout(() => setFlash(false), 900);
-    return () => clearTimeout(t);
-  }, [pulseKey]);
-
+  const active = focus === id;
   return (
     <section
-      className={`rise relative rounded-3xl border border-line bg-panel/90 p-5 backdrop-blur ${flash ? "flash" : ""} ${className}`}
-      style={{ animationDelay: `${delay}ms` }}
+      id={`module-${id}`}
+      onClick={() => onFocus(active ? "overview" : id)}
+      className="group relative cursor-pointer border-b border-hair px-6 py-7 transition-colors hover:bg-white/[0.015] sm:px-8"
+      aria-pressed={active}
     >
-      <header className="mb-3 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <span className="grid h-7 w-7 place-items-center rounded-full" style={{ background: `${accent}1f`, color: accent }}>
-            <Icon size={15} strokeWidth={2.2} />
-          </span>
-          <h2 className="text-[13px] font-medium tracking-wide text-mute uppercase">{label}</h2>
-        </div>
-        {tag && (
-          <span title={model ?? tag} className="max-w-[45%] truncate rounded-full border border-line px-2 py-0.5 font-mono text-[10px] text-dim">
-            {tag}
-          </span>
-        )}
+      {/* focus marker */}
+      <span className={`absolute top-0 bottom-0 left-0 w-[2px] transition-colors ${active ? "bg-signal" : "bg-transparent"}`} />
+      <header className="mb-4 flex items-center justify-between font-mono text-[11px] tracking-[0.14em] uppercase">
+        <span className={active ? "text-signal" : "text-mute"}>
+          {String(index).padStart(2, "0")} <span className="mx-1.5 text-dim">/</span> {title}
+        </span>
+        <span className={`text-[10px] transition-opacity ${active ? "text-signal opacity-100" : "text-dim opacity-0 group-hover:opacity-100"}`}>
+          {active ? "● in view" : "○ focus"}
+        </span>
       </header>
+
       {children}
+
+      {guide && (
+        <aside className="tick-in mt-5 border-l-2 border-signal bg-white/[0.03] py-2.5 pr-3 pl-3.5">
+          <p className="mb-1 font-mono text-[10px] tracking-[0.14em] text-signal uppercase">In plain English</p>
+          <p className="text-[14px] leading-relaxed text-paper/90">{guideText}</p>
+        </aside>
+      )}
+
+      {meta && <div className="mt-4 font-mono text-[10.5px] leading-relaxed text-dim">{meta}</div>}
     </section>
   );
 }
 
-/** Small "+0.3" chip that appears when a metric moves between polls. */
-export function Delta({
-  value,
-  prev,
-  digits = 1,
-  invert = false,
-  suffix = "",
-}: {
-  value: number;
-  prev?: number;
-  digits?: number;
-  invert?: boolean; // true when a lower number is worse
-  suffix?: string;
-}) {
+/** Mono "+0.3" that appears briefly when a readout moves between polls. */
+export function Delta({ value, prev, digits = 1, worseWhenUp = true }: { value: number; prev?: number; digits?: number; worseWhenUp?: boolean }) {
   const [shown, setShown] = useState<number | null>(null);
   useEffect(() => {
     if (prev === undefined) return;
@@ -84,18 +73,29 @@ export function Delta({
     return () => clearTimeout(t);
   }, [value, prev, digits]);
   if (shown === null) return null;
-  const worse = invert ? shown < 0 : shown > 0;
+  const worse = worseWhenUp ? shown > 0 : shown < 0;
   return (
-    <span
-      className={`rise ml-2 inline-flex items-center rounded-full px-1.5 py-0.5 text-[11px] font-semibold tnum ${
-        worse ? "bg-lung/15 text-lung" : "bg-charge/15 text-charge"
-      }`}
-    >
-      {shown > 0 ? "+" : "−"}
+    <span className={`tick-in ml-3 font-mono text-[13px] tabular-nums ${worse ? "text-signal" : "text-mute"}`}>
+      {shown > 0 ? "▲ +" : "▼ −"}
       {Math.abs(shown).toFixed(digits)}
-      {suffix}
     </span>
   );
+}
+
+/** Flash a readout in signal orange whenever `k` changes. */
+export function useFlash(k: unknown): string {
+  const [on, setOn] = useState(false);
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    setOn(true);
+    const t = setTimeout(() => setOn(false), 1200);
+    return () => clearTimeout(t);
+  }, [k]);
+  return on ? "readout-flash" : "";
 }
 
 /** Seconds remaining, ticking locally between API polls. */
@@ -108,16 +108,14 @@ export function useCountdown(seconds: number, anchor: number): number {
   return Math.max(0, seconds - Math.floor((now - anchor) / 1000));
 }
 
-export function fmtCountdown(s: number): string {
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const sec = s % 60;
-  if (h > 0) return `${h}h ${String(m).padStart(2, "0")}m`;
-  return `${m}m ${String(sec).padStart(2, "0")}s`;
+const pad = (n: number) => String(n).padStart(2, "0");
+
+/** 17:52:08 */
+export function fmtClock(s: number): string {
+  return `${pad(Math.floor(s / 3600))}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`;
 }
 
+/** 17h 52m */
 export function fmtHM(s: number): string {
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  return `${h}h ${String(m).padStart(2, "0")}m`;
+  return `${Math.floor(s / 3600)}h ${pad(Math.floor((s % 3600) / 60))}m`;
 }
