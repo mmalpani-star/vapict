@@ -1,0 +1,187 @@
+# Vapict
+
+**An AI companion for smart vapes.** Vapict pairs with a vape over Bluetooth Low Energy and reads the telemetry from every puff. Five ML-driven cards turn that data into plain answers about the user's habit.
+
+> Built for **Arbiter Hacks V1 · General Track**. It is 100% software: a realistic BLE GATT simulator stands in for the hardware, and a Web Bluetooth bridge is ready for a real device.
+
+| Card | Question it answers | Engine |
+|---|---|---|
+| **Lung impact** | *"What is this doing to me?"* e.g. `−12.7% Lung Efficiency — Driven by 187 puffs/day (2.2x typical) + 2.2 yrs of daily use at 5% nicotine salt` | `LungImpactModel`: gradient-boosted regressor + per-user ablation attributions |
+| **Peak craving windows** | *"When am I most likely to slip?"* e.g. `2:45 PM – 4:30 PM` and `10:30 PM – 12:30 AM`, with live countdowns | `RelapseWindowDetector`: recency-weighted von Mises circular KDE |
+| **Run-out forecast** | *"When does my battery or pod die?"* e.g. `~17h 52m · Battery dies Today 10:15 PM` | `DepletionForecaster`: Poisson GBM hourly puff rollout × personalised drain regression |
+| **Cohort rank** | *"How do I compare?"* e.g. `Top 10.1% of heaviest users · Cut 3 puffs/day to leave the top 10%` | `CohortPercentileRanker`: ECDF over a 10,000-user reference cohort |
+| **Today's evidence** | *"What does the science say about my habit?"* One cautionary study per day, matched to the user's pattern | `NewsCurator`: TF-IDF habit-profile matcher over curated studies + live RSS |
+
+---
+
+## Quick start
+
+Requirements: Python 3.11+ and Node 20+. You don't need API keys or hardware.
+
+```bash
+make setup        # backend venv + pip install, frontend npm install
+make backend      # http://localhost:8000  (first boot seeds data + trains models in about 5 s)
+make frontend     # http://localhost:3000  (in a second terminal)
+make test         # 14 backend tests
+```
+
+Without `make`:
+
+```bash
+cd backend && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/uvicorn app.main:app --port 8000
+# new terminal
+cd frontend && npm install && npm run dev
+```
+
+Set `VAPICT_OFFLINE=1` to skip the live RSS fetch (curated studies are always available). Set `NEXT_PUBLIC_API_URL` if the API is not on `localhost:8000`.
+
+## 60-second demo script
+
+1. Open the dashboard. The status bar shows the paired **Vapict Pod S1** over a simulated GATT link, with voltage, wattage and puffs today.
+2. Open **BLE simulator** (bottom right) and tap **Binge burst**. Thirteen 18-byte GATT packets stream through the real decode/CRC pipeline (hex shown in the log). Lung impact, cohort rank and run-out time all recalculate, and each changed card flashes with a delta chip.
+3. Tap **+6 hours** a few times. The simulated clock advances and the user puffs naturally along their own circadian curve. When you reach a craving window it turns **Active** and counts down to its end.
+4. Point at the run-out card. The forecaster expects the battery to die *inside* tonight's craving window. A naive constant-rate estimate would be about 2 hours late.
+5. **Charge** / **New pod** send status heartbeats. **Reset demo** regenerates 30 days of history and retrains the models.
+
+---
+
+## Architecture
+
+```
+ ┌──────────────┐  18-byte GATT notify   ┌─────────────────────────── FastAPI ───────────────────────────┐
+ │ Real device  │──Web Bluetooth (hex)──▶│ POST /api/ble/puff ─┐                                         │
+ │ (optional)   │                        │                     ├─▶ decode + CRC-8 ─▶ SQLite ble_packets  │
+ └──────────────┘                        │ POST /api/ble/simulate | fast-forward | charge | swap-pod     │
+ ┌──────────────┐                        │     (BleSimulator: physics + behaviour model ─▶ encode)       │
+ │ Next.js UI   │◀── GET /api/dashboard ─│                                                               │
+ │ 5 cards +    │    every 4 s           │  inference.build_dashboard():                                 │
+ │ sim drawer   │                        │   features ─▶ LungImpactModel ─▶ RelapseWindowDetector        │
+ └──────────────┘                        │            ─▶ DepletionForecaster ─▶ CohortPercentileRanker   │
+                                         │            ─▶ NewsCurator                                     │
+                                         └───────────────────────────────────────────────────────────────┘
+```
+
+```
+vapict/
+├── backend/
+│   ├── app/
+│   │   ├── main.py              FastAPI app, CORS, lifespan bootstrap (seed + train if stale), live RSS thread
+│   │   ├── database.py          SQLAlchemy: users, ble_packets, cohort_stats, news_articles
+│   │   ├── schemas.py           Pydantic: BLE packets, simulator requests, 5 typed dashboard cards
+│   │   ├── ble_simulator.py     GATT codec · Li-ion/e-liquid physics · circadian behaviour model
+│   │   ├── ml/
+│   │   │   ├── features.py      shared feature code (circular KDE, hourly lag features) to avoid train/serve skew
+│   │   │   ├── generate_data.py 10k cohort + dose-response labels + 30-day user history
+│   │   │   ├── train.py         trains + saves both GBMs, writes metrics.json
+│   │   │   ├── inference.py     the 4 engines + dashboard assembly
+│   │   │   └── news_curator.py  curated studies, RSS fetch, TF-IDF habit matcher
+│   │   └── routers/             dashboard.py, ble.py
+│   └── tests/test_ml_and_api.py
+└── frontend/src/
+    ├── app/page.tsx             mobile-first 5-card dashboard, polling, Web Bluetooth pairing
+    ├── components/              BleStatusHeader, LungImpactCard, RelapseWindowsCard, BatteryLifeCard,
+    │                            PercentileCard, DailyNewsCard, BleSimulatorDrawer
+    └── lib/                     api.ts, ble.ts (Web Bluetooth), types.ts
+```
+
+## BLE GATT profile
+
+| | UUID |
+|---|---|
+| Vapict service | `7a9c0001-4f1b-4c8e-9a3d-5e2b7f6c1d01` |
+| Telemetry characteristic (notify) | `7a9c0002-4f1b-4c8e-9a3d-5e2b7f6c1d01` |
+| Control characteristic (write) | `7a9c0003-4f1b-4c8e-9a3d-5e2b7f6c1d01` |
+
+Each telemetry notification is **18 bytes, little-endian**, so it fits the default 23-byte ATT MTU without negotiation:
+
+| Offset | Type | Field |
+|---|---|---|
+| 0 | u8 | protocol version (1) |
+| 1 | u8 | flags: bit0 heartbeat · bit1 simulated · bit2 binge |
+| 2 | u16 | sequence number |
+| 4 | u32 | unix timestamp (s) |
+| 8 | u16 | `puff_duration_ms` |
+| 10 | u16 | `coil_wattage` × 10 |
+| 12 | u16 | `battery_voltage_mv` |
+| 14 | u16 | `e_liquid_remaining_pct` × 100 |
+| 16 | u8 | `nicotine_strength_pct` × 10 |
+| 17 | u8 | CRC-8 (poly 0x07) over bytes 0–16 |
+
+Every packet goes through `encode → CRC → decode` before storage, whatever its source (simulator, REST or Web Bluetooth). Corrupt frames are rejected with `422`. `GET /api/ble/gatt` returns this profile as JSON.
+
+---
+
+## The models
+
+### 1 · LungImpactModel
+* **Data:** 10,000 synthetic adult vapers. The marginals are set to published ranges for adult e-cigarette users (PATH Study / NHANES, puff-topography studies): lognormal daily puffs (median ≈ 85), draws of about 3 s, a 72/28 split between pods and open systems, and the matching wattage and nicotine-salt distributions.
+* **Label:** a saturating dose-response curve in *aerosol-volume-years* (puffs × draw length × √power × tenure), with a nicotine factor and a penalty for draws over 3.2 s, plus Gaussian noise.
+* **Model:** `HistGradientBoostingRegressor` on `daily_puffs, avg_puff_duration_ms, coil_wattage, nicotine_strength_pct, tenure_days`.
+* **Explanation:** single-feature *ablation* per user: re-predict with each habit set to the cohort median. The two largest drops become the one-line reason, and the attribution bar shows each habit's share.
+
+| Metric (20% hold-out, n=2,000) | Value |
+|---|---|
+| RMSE | **0.79 pts** (mean-predictor baseline 5.33) |
+| MAE | 0.62 pts |
+| R² | **0.978** |
+| 5-fold CV RMSE | 0.81 ± 0.02 |
+| Calibration slope / intercept | **1.007** / −0.03 |
+
+Decile reliability: predicted vs. actual means agree within 0.2 pts across all ten deciles (`backend/data/models/metrics.json`).
+
+### 2 · RelapseWindowDetector
+* Von Mises (circular) kernel density over puff time-of-day, bandwidth 30 min. Because it is circular, windows that cross midnight (e.g. 10:30 PM – 12:30 AM) are handled correctly.
+* Puffs are weighted by recency (half-life 7 days) and by session length, so binge clusters count more than isolated puffs.
+* Peak-finding: take the global maximum and expand while density stays above half the peak's height over the median, keeping each window between 45 min and 2.5 h. Then mask that window plus a 90-minute guard band and take the second peak. Times are rounded to 15 minutes.
+* Each window reports its *lift* (× the user's average rate), typical puffs in the window, and whether it is active or upcoming with a live countdown.
+
+### 3 · DepletionForecaster
+Most run-out estimates divide what's left by the current puff rate. Vapict predicts the *shape* of the next hours instead:
+1. **Hourly puff model:** Poisson-loss `HistGradientBoostingRegressor` on hour-of-day (sin/cos), weekend flag, lags 1/2/3/24 h, the same-hour 7-day mean, and the **relapse-window density** from detector 2. It is rolled out recursively for up to 120 h.
+2. **Personalised drain regression:** least squares through the origin on consecutive packets, Δbattery% ~ β·(W·s) and Δliquid% ~ β·(W·s). It learns this device's drain from voltage and pod readings, and recovers the simulator's physics within 2%.
+3. **Energy per puff by hour:** draws during craving windows are longer, so they drain faster.
+
+| Metric (last 5 days held out, 121 h) | RMSE (puffs/hour) |
+|---|---|
+| **Vapict Poisson GBM** | **6.91** |
+| Same-hour 7-day mean | 7.17 |
+| Constant rate | 8.42 |
+| Seasonal naive (lag-24 h) | 9.88 |
+
+Predicted total puffs over the test window: 984 vs. 964 actual (+2%). The margin over the same-hour 7-day mean is small. Most of the gain over a naive estimate comes from modelling time of day, which is why the card shows the naive constant-rate estimate next to the forecast.
+
+### 4 · CohortPercentileRanker
+An exact empirical CDF over the 10,000 cohort rows in SQLite. The user's *recency-weighted* daily puffs are ½ × last 24 h + ½ × 7-day average, so the card reacts to today's behaviour live but stays anchored to the week. The card also reports how many puffs/day separate the user from the top-10% line.
+
+### 5 · NewsCurator
+* **Corpus:** 14 curated, real peer-reviewed studies and public-health reports. Examples: NEJM *Hidden Formaldehyde in E-Cigarette Aerosols*, EHP *Metal Concentrations … Metallic Coils*, AJPM *Association of E-Cigarette Use With Respiratory Disease Among Adults*, CDC MMWR on EVALI, and Sleep Med Rev on nicotine and sleep. Links resolve via PubMed search on the exact title. On boot, live Google News RSS items for vaping-health queries are added when they pass a cautionary-keyword filter.
+* **Habit profile:** telemetry is mapped to weighted signals: late-night share, long-draw share, coil wattage, nicotine strength, heavy use, binge sessions in the last 24 h, and tenure. The weighted keyword expansion is scored against the corpus by TF-IDF cosine similarity.
+* **One per day:** near-ties are rotated by a hash of the date. The card names the habit the chosen article matched best (e.g. *"Picked for your late-night vaping pattern"*).
+
+---
+
+## API
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/dashboard/{user_id}` | All 5 cards + BLE status (typed `Dashboard` schema) |
+| POST | `/api/ble/puff` | Ingest one packet, as `raw_hex` (GATT frame) or decoded fields |
+| POST | `/api/ble/simulate` | `{"mode": "single" \| "binge"}`: stream simulated puffs |
+| POST | `/api/ble/fast-forward` | `{"hours": 1–72}`: advance the user's clock with natural puffs |
+| POST | `/api/ble/charge`, `/api/ble/swap-pod` | Status heartbeats |
+| POST | `/api/ble/reset` | Re-seed 30 days of history and retrain |
+| GET | `/api/ble/gatt` | GATT profile JSON |
+| GET | `/api/metrics` | Training metrics (`metrics.json`) |
+
+Interactive docs: http://localhost:8000/docs
+
+## Tests
+
+`make test` runs 14 tests covering: GATT round-trip and CRC rejection, the OCV curve, per-puff drain, dose-response monotonicity, the circular KDE across midnight, recovery of two planted craving windows, ECDF correctness, the bounds of all 5 cards, models beating their baselines, a binge raising puffs/lung impact and draining the battery, raw-hex ingestion and bad-CRC rejection, fast-forward and charge, and a 404 for an unknown user.
+
+## Honest limitations
+
+* All training data is **synthetic**. It is calibrated to published population ranges, but it is not patient data. The lung figure is a *modelled population-level estimate*, not a spirometry reading or a diagnosis, and the UI says so on the card and in the footer.
+* The demo user's 30-day history is generated from the same behaviour model the simulator uses. Web Bluetooth pairing needs Chrome or Edge on a device that speaks the Vapict GATT profile above.
+* Free help quitting in the US: **1-800-QUIT-NOW**.
