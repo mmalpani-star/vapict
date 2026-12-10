@@ -27,7 +27,9 @@ from sqlalchemy import (
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
-DATA_DIR = Path(os.environ.get("VAPICT_DATA_DIR", BACKEND_DIR / "data"))
+# On Vercel (serverless) only /tmp is writable; the demo DB and models live there per instance.
+_DEFAULT_DATA = Path("/tmp/vapict") if os.environ.get("VERCEL") else BACKEND_DIR / "data"
+DATA_DIR = Path(os.environ.get("VAPICT_DATA_DIR", _DEFAULT_DATA))
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 MODEL_DIR = DATA_DIR / "models"
 MODEL_DIR.mkdir(parents=True, exist_ok=True)

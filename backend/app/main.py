@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.concurrency import run_in_threadpool
 
 from app.database import BlePacket, SessionLocal, User, init_db
 from app.ml.generate_data import DEMO_USER_ID, seed_database
@@ -22,6 +23,22 @@ from app.routers import ble, dashboard
 
 log = logging.getLogger("vapict")
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+
+
+_boot_lock = threading.Lock()
+_booted = False
+
+
+def ensure_bootstrapped() -> None:
+    """Run bootstrap once per process (serverless runtimes may skip the lifespan hook)."""
+    global _booted
+    if _booted:
+        return
+    with _boot_lock:
+        if not _booted:
+            bootstrap()
+            threading.Thread(target=_refresh_news_bg, daemon=True).start()
+            _booted = True
 
 
 def bootstrap(force: bool = False) -> None:
@@ -59,8 +76,7 @@ def _refresh_news_bg() -> None:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    bootstrap()
-    threading.Thread(target=_refresh_news_bg, daemon=True).start()
+    ensure_bootstrapped()
     yield
 
 
@@ -71,6 +87,15 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def _bootstrap_guard(request, call_next):
+    if not _booted:
+        await run_in_threadpool(ensure_bootstrapped)
+    return await call_next(request)
+
+
 app.include_router(dashboard.router)
 app.include_router(dashboard.news_router)
 app.include_router(ble.router)
