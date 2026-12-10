@@ -2,22 +2,12 @@
 
 import type { BleStatus } from "@/lib/types";
 
-function Rssi({ dbm }: { dbm: number }) {
-  const bars = dbm > -60 ? 4 : dbm > -70 ? 3 : dbm > -80 ? 2 : 1;
-  return (
-    <span className="inline-flex items-end gap-[2px]" title={`${dbm} dBm`}>
-      {[1, 2, 3, 4].map((b) => (
-        <span key={b} className={`w-[2px] ${b <= bars ? "bg-paper" : "bg-white/15"}`} style={{ height: 2 + b * 2 }} />
-      ))}
-    </span>
-  );
-}
-
-function age(s: number | null) {
-  if (s === null) return "—";
-  if (s < 60) return `${s}s`;
-  if (s < 3600) return `${Math.floor(s / 60)}m`;
-  return `${Math.floor(s / 3600)}h`;
+function ago(s: number | null) {
+  if (s === null) return "";
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  const h = Math.floor(s / 3600);
+  return `${h} hour${h === 1 ? "" : "s"} ago`;
 }
 
 export default function BleStatusHeader({
@@ -37,31 +27,45 @@ export default function BleStatusHeader({
 }) {
   const linked = webBle.state === "linked";
   return (
-    <header className="relative z-30 flex h-14 items-stretch border-b border-hair bg-ink font-mono text-[11px] tracking-[0.08em] uppercase">
-      <div className="flex items-center gap-2.5 border-r border-hair px-4 sm:px-6">
+    <header className="relative z-30 flex h-14 shrink-0 items-stretch border-b border-hair bg-ink font-mono text-[11px] tracking-[0.08em] uppercase">
+      <a href="/" className="flex items-center gap-2.5 border-r border-hair px-4 sm:px-6">
         <span className="h-2 w-2 bg-signal" />
         <span className="text-[13px] font-semibold tracking-[0.22em] text-paper">VAPICT</span>
-      </div>
+      </a>
 
-      <div className="flex min-w-0 flex-1 items-center gap-4 overflow-hidden px-4 whitespace-nowrap text-mute sm:px-6">
-        <span className="flex items-center gap-2 text-paper">
-          <span className={`h-1.5 w-1.5 rounded-full bg-paper ${packetFlash ? "blink" : ""}`} />
+      <a
+        href="/news"
+        target="_blank"
+        rel="noopener noreferrer"
+        title="Open health news picked for your habits, in a new tab"
+        className="group flex items-center gap-2 border-r border-hair px-4 text-paper transition-colors hover:bg-signal hover:text-ink sm:px-5"
+      >
+        <span className="relative flex h-1.5 w-1.5">
+          <span className="absolute inset-0 animate-ping rounded-full bg-signal opacity-60 group-hover:bg-ink" />
+          <span className="relative h-1.5 w-1.5 rounded-full bg-signal group-hover:bg-ink" />
+        </span>
+        <span className="font-semibold tracking-[0.14em]">News</span>
+        <span className="text-mute transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-ink">↗</span>
+      </a>
+
+      <div className="flex min-w-0 flex-1 items-center gap-4 overflow-hidden px-4 whitespace-nowrap normal-case sm:px-6">
+        <span className="flex items-center gap-2 text-[12.5px] tracking-normal text-paper">
+          <span className={`h-1.5 w-1.5 rounded-full ${packetFlash ? "blink" : ""}`} style={{ background: "#18e08f" }} />
           {linked ? webBle.name : ble.device_name}
+          <span className="hidden text-mute md:inline">· connected</span>
         </span>
-        <span className="hidden items-center gap-2 sm:flex">
-          <Rssi dbm={ble.rssi_dbm} /> {ble.rssi_dbm} dBm
+        <span className={`hidden text-[12px] tracking-normal lg:inline ${packetFlash ? "text-signal" : "text-mute"}`}>
+          Last puff {ago(ble.last_packet_age_s)}
         </span>
-        <span className="hidden md:inline">{linked ? "Web Bluetooth" : "Sim GATT"} · fw {ble.firmware}</span>
-        <span className={`hidden lg:inline ${packetFlash ? "text-signal" : ""}`}>RX {age(ble.last_packet_age_s)} ago</span>
       </div>
 
       <button
         onClick={onPair}
         disabled={!webBle.supported || webBle.state === "pairing"}
-        title={webBle.supported ? "Pair a real device over Web Bluetooth" : "Web Bluetooth needs Chrome or Edge"}
-        className="hidden border-l border-hair px-5 text-mute transition-colors hover:bg-white/[0.04] hover:text-paper disabled:opacity-40 sm:block"
+        title={webBle.supported ? "Connect a real vape over Bluetooth" : "Connecting a real vape needs Chrome or Edge"}
+        className="hidden border-l border-hair px-5 text-mute transition-colors hover:bg-white/[0.04] hover:text-paper disabled:opacity-40 md:block"
       >
-        {webBle.state === "pairing" ? "Pairing…" : linked ? "● Paired" : "Pair device"}
+        {webBle.state === "pairing" ? "Connecting…" : linked ? "● Connected" : "Connect a vape"}
       </button>
       <button
         onClick={onGuide}
@@ -71,7 +75,7 @@ export default function BleStatusHeader({
         }`}
       >
         <span className="grid h-4 w-4 place-items-center rounded-full border border-current text-[10px]">?</span>
-        Guide{guideOn && " · on"}
+        Guide
       </button>
     </header>
   );

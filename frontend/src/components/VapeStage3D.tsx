@@ -9,10 +9,10 @@
  *   • focus key     -> damped camera lerp to a per-module preset
  */
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { ContactShadows, Environment, Lightformer, OrbitControls, useGLTF } from "@react-three/drei";
+import { ContactShadows, Environment, Html, Lightformer, OrbitControls, useGLTF } from "@react-three/drei";
 import { Component, Suspense, forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from "react";
 import * as THREE from "three";
-import type { FocusKey } from "@/lib/focus";
+import { SECTIONS, type FocusKey, type SectionKey } from "@/lib/focus";
 import { ledHex } from "@/lib/led";
 
 export const MODEL_URL = "/models/vape.glb";
@@ -31,6 +31,10 @@ export interface StageProps {
   focus: FocusKey;
   puff: PuffSignal | null;
   onReady?: () => void;
+  onSelect: (k: SectionKey) => void;
+  showLabels: boolean;
+  /** Pixels of the canvas covered by the section panel on the right; the model re-centres in the rest. */
+  viewShift?: number;
 }
 
 
@@ -44,6 +48,8 @@ interface Rig {
   front: THREE.Vector3;
   right: THREE.Vector3;
   bottom: number;
+  panel: THREE.Vector3; // centre of the front display
+  halfW: number; // half the body width along `right`
 }
 
 const HEIGHT = 2.4;
@@ -104,7 +110,10 @@ function buildModel(scene: THREE.Object3D) {
     m.material = mat;
   });
 
-  const rig: Rig = { center, mouth, mouthSize, front, right, bottom: bodyBox.min.y };
+  const bodySize = bodyBox.getSize(V());
+  const halfW = (Math.abs(right.x) * bodySize.x + Math.abs(right.z) * bodySize.z) / 2;
+  const panelPos = panel ? box(panel).getCenter(V()) : center.clone().add(front.clone().multiplyScalar(0.3)).setY(center.y - 0.5);
+  const rig: Rig = { center, mouth, mouthSize, front, right, bottom: bodyBox.min.y, panel: panelPos, halfW };
   return { object: outer, rig, panelMaterial: panelMaterial as THREE.MeshStandardMaterial | null };
 }
 
@@ -228,7 +237,15 @@ const Vapor = forwardRef<VaporHandle>(function Vapor(_, ref) {
 // --------------------------------------------------------------------------- //
 // Device: model + glow ring + LED + recoil
 // --------------------------------------------------------------------------- //
-function Device({ batteryPct, cravingActive, puff, onRig }: Omit<StageProps, "focus" | "onReady"> & { onRig: (r: Rig) => void }) {
+function Device({
+  batteryPct,
+  cravingActive,
+  puff,
+  onRig,
+  focus,
+  onSelect,
+  showLabels,
+}: Omit<StageProps, "onReady"> & { onRig: (r: Rig) => void }) {
   const { scene } = useGLTF(MODEL_URL);
   const { object, rig, panelMaterial } = useMemo(() => buildModel(scene), [scene]);
   const group = useRef<THREE.Group>(null);
@@ -311,6 +328,7 @@ function Device({ batteryPct, cravingActive, puff, onRig }: Omit<StageProps, "fo
     <>
       <group ref={group}>
         <primitive object={object} />
+        {showLabels && <Hotspots rig={rig} focus={focus} onSelect={onSelect} />}
         <mesh ref={ring} position={[rig.mouth.x, ringY, rig.mouth.z]} geometry={ringGeoms[0]}>
           <meshBasicMaterial color={SIGNAL} transparent opacity={0} toneMapped={false} blending={THREE.AdditiveBlending} depthWrite={false} />
         </mesh>
@@ -333,54 +351,156 @@ function Device({ batteryPct, cravingActive, puff, onRig }: Omit<StageProps, "fo
 }
 
 // --------------------------------------------------------------------------- //
+// Clickable section labels pinned to parts of the device
+// --------------------------------------------------------------------------- //
+const HOTSPOT_ANCHORS: Record<SectionKey, { side: "left" | "right"; at: (r: Rig) => THREE.Vector3 }> = {
+  // mouthpiece: what you breathe in
+  lung: { side: "right", at: (r) => r.mouth.clone().add(new THREE.Vector3(0, 0.02, 0)).add(r.right.clone().multiplyScalar(r.mouthSize.x * 0.35)) },
+  // right side of the body
+  relapse: { side: "right", at: (r) => r.center.clone().add(r.right.clone().multiplyScalar(r.halfW + 0.02)).add(new THREE.Vector3(0, 0.35, 0)) },
+  // left side of the body
+  cohort: { side: "left", at: (r) => r.center.clone().add(r.right.clone().multiplyScalar(-(r.halfW + 0.02))).add(new THREE.Vector3(0, 0.05, 0)) },
+  // the front display shows battery + liquid
+  runout: { side: "left", at: (r) => r.panel.clone().add(r.front.clone().multiplyScalar(0.04)).add(r.right.clone().multiplyScalar(-0.15)) },
+};
+
+function Hotspots({ rig, focus, onSelect }: { rig: Rig; focus: FocusKey; onSelect: (k: SectionKey) => void }) {
+  return (
+    <>
+      {SECTIONS.map((s) => {
+        const a = HOTSPOT_ANCHORS[s.key];
+        const active = focus === s.key;
+        const idle = focus === "overview";
+        return (
+          <Html key={s.key} position={a.at(rig)} zIndexRange={[20, 0]} style={{ pointerEvents: "none" }}>
+            <div className="relative h-0 w-0">
+              <div
+                className={`absolute top-0 flex -translate-y-1/2 items-center transition-opacity duration-300 ${
+                  a.side === "right" ? "left-0 -translate-x-[6px]" : "right-0 translate-x-[6px] flex-row-reverse"
+                } ${!idle && !active ? "opacity-55 hover:opacity-100" : "opacity-100"}`}
+              >
+                <span className="relative flex h-3 w-3 shrink-0">
+                  {idle && <span className="absolute inset-0 animate-ping rounded-full bg-signal opacity-60" />}
+                  <span className={`relative h-3 w-3 rounded-full border-2 ${active ? "border-signal bg-signal" : "border-paper bg-ink"}`} />
+                </span>
+                <span className={`h-px w-4 shrink-0 sm:w-7 ${active ? "bg-signal" : "bg-paper/60"}`} />
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onSelect(s.key);
+                  }}
+                  className={`pointer-events-auto flex items-center gap-2 border px-2 py-1.5 font-mono text-[10.5px] tracking-[0.06em] sm:px-3 sm:py-2 sm:text-[11.5px] sm:tracking-[0.08em] whitespace-nowrap uppercase shadow-lg shadow-black/50 backdrop-blur-sm transition-colors ${
+                    active ? "border-signal bg-signal text-ink" : "border-white/25 bg-ink/80 text-paper hover:border-signal hover:bg-signal hover:text-ink"
+                  }`}
+                >
+                  <span className={`hidden sm:inline ${active ? "text-ink/70" : "text-signal"}`}>{s.n}</span>
+                  <span className="sm:hidden">{s.short}</span>
+                  <span className="hidden sm:inline">{s.label}</span>
+                </button>
+              </div>
+            </div>
+          </Html>
+        );
+      })}
+    </>
+  );
+}
+
+// --------------------------------------------------------------------------- //
 // Camera presets + damped lerp
 // --------------------------------------------------------------------------- //
 function presets(r: Rig): Record<FocusKey, { pos: THREE.Vector3; target: THREE.Vector3 }> {
   const P = (f: number, rt: number, up: number, base = r.center) =>
     base.clone().add(r.front.clone().multiplyScalar(f)).add(r.right.clone().multiplyScalar(rt)).add(new THREE.Vector3(0, up, 0));
   return {
-    overview: { pos: P(7.0, 2.7, 1.1), target: r.center.clone().add(new THREE.Vector3(0, 0.1, 0)) },
-    lung: { pos: P(3.3, 1.5, 0.9, r.mouth), target: r.mouth.clone().add(new THREE.Vector3(0, -0.45, 0)) },
-    relapse: { pos: P(1.2, 6.4, 0.6), target: r.center.clone() },
-    runout: { pos: P(2.2, 0.6, 6.4), target: r.center.clone() },
-    cohort: { pos: P(4.4, 4.4, 4.4), target: r.center.clone() },
-    news: { pos: P(5.4, -2.2, -1.1), target: r.center.clone().add(new THREE.Vector3(0, 0.4, 0)) },
+    overview: { pos: P(7.2, 2.6, 1.1), target: r.center.clone().add(new THREE.Vector3(0, 0.1, 0)) },
+    lung: { pos: P(6.4, 2.0, 0.6, r.mouth), target: r.mouth.clone().add(new THREE.Vector3(0, -0.85, 0)) },
+    relapse: { pos: P(2.2, 6.2, 0.7), target: r.center.clone() },
+    cohort: { pos: P(4.2, -4.8, 2.2), target: r.center.clone() },
+    runout: { pos: P(5.6, -1.2, 0.5, r.panel), target: r.panel.clone().add(new THREE.Vector3(0, 0.55, 0)) },
   };
 }
 
 type Controls = THREE.EventDispatcher<{ start: object }> & { target: THREE.Vector3 };
 
-function CameraRig({ focus, rig }: { focus: FocusKey; rig: Rig | null }) {
-  const camera = useThree((s) => s.camera);
+const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+const TWEEN_S = 1.15;
+
+/**
+ * Moves between camera presets along an eased orbit around the model (not a straight
+ * line through it), and slides the framing sideways with a projection offset when the
+ * section panel covers part of the canvas. The canvas itself never resizes, so nothing jumps.
+ */
+function CameraRig({ focus, rig, viewShift }: { focus: FocusKey; rig: Rig | null; viewShift: number }) {
+  const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera;
   const controls = useThree((s) => s.controls) as unknown as Controls | null;
-  const goal = useRef<{ pos: THREE.Vector3; target: THREE.Vector3 } | null>(null);
+  const size = useThree((s) => s.size);
+  // Narrow (phone) stages: back the camera off so the side labels stay on screen.
+  const aspect = size.width / Math.max(1, size.height);
+  const pullBack = aspect < 1.15 ? Math.min(2, 1.2 / Math.max(aspect, 0.4)) : 1;
+
+  const tween = useRef<{
+    t: number;
+    fromTarget: THREE.Vector3;
+    toTarget: THREE.Vector3;
+    from: THREE.Spherical;
+    to: THREE.Spherical;
+  } | null>(null);
   const placed = useRef(false);
+  const shift = useRef(0);
+  const tmp = useMemo(() => ({ off: new THREE.Vector3(), sph: new THREE.Spherical() }), []);
 
   useEffect(() => {
-    if (!rig) return;
-    const p = presets(rig)[focus];
-    if (!placed.current && controls) {
-      camera.position.copy(p.pos); // first frame: no swoop
-      controls.target.copy(p.target);
+    if (!rig || !controls) return;
+    const base = presets(rig)[focus];
+    const target = base.target.clone();
+    const pos = target.clone().add(base.pos.clone().sub(target).multiplyScalar(pullBack));
+    if (!placed.current) {
+      camera.position.copy(pos); // first frame: no swoop
+      controls.target.copy(target);
       placed.current = true;
       return;
     }
-    goal.current = { pos: p.pos.clone(), target: p.target.clone() };
-  }, [focus, rig, camera, controls]);
+    const from = new THREE.Spherical().setFromVector3(camera.position.clone().sub(controls.target));
+    const to = new THREE.Spherical().setFromVector3(pos.clone().sub(target));
+    // Shortest way round the model.
+    let d = to.theta - from.theta;
+    d = ((((d + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) - Math.PI;
+    to.theta = from.theta + d;
+    tween.current = { t: 0, fromTarget: controls.target.clone(), toTarget: target, from, to };
+  }, [focus, rig, camera, controls, pullBack]);
 
   useEffect(() => {
     if (!controls) return;
-    const cancel = () => (goal.current = null); // user grabbed the model
+    const cancel = () => (tween.current = null); // user grabbed the model
     controls.addEventListener("start", cancel);
     return () => controls.removeEventListener("start", cancel);
   }, [controls]);
 
   useFrame((_, dt) => {
-    if (!goal.current || !controls) return;
-    const k = 1 - Math.exp(-Math.min(dt, 0.05) * 3.4);
-    camera.position.lerp(goal.current.pos, k);
-    controls.target.lerp(goal.current.target, k);
-    if (camera.position.distanceTo(goal.current.pos) < 0.005) goal.current = null;
+    const step = Math.min(dt, 1 / 30);
+
+    // Slide the framing so the model stays centred in the visible part of the canvas.
+    const goalShift = viewShift / 2;
+    if (Math.abs(goalShift - shift.current) > 0.25 || (shift.current !== 0 && camera.view?.fullWidth !== size.width)) {
+      shift.current += (goalShift - shift.current) * (1 - Math.exp(-step * 7));
+      if (Math.abs(goalShift - shift.current) <= 0.25) shift.current = goalShift;
+      if (shift.current === 0) camera.clearViewOffset();
+      else camera.setViewOffset(size.width, size.height, shift.current, 0, size.width, size.height);
+    }
+
+    const tw = tween.current;
+    if (!tw || !controls) return;
+    tw.t = Math.min(1, tw.t + step / TWEEN_S);
+    const e = easeInOut(tw.t);
+    controls.target.lerpVectors(tw.fromTarget, tw.toTarget, e);
+    tmp.sph.set(
+      THREE.MathUtils.lerp(tw.from.radius, tw.to.radius, e),
+      THREE.MathUtils.lerp(tw.from.phi, tw.to.phi, e),
+      THREE.MathUtils.lerp(tw.from.theta, tw.to.theta, e),
+    );
+    camera.position.copy(controls.target).add(tmp.off.setFromSpherical(tmp.sph));
+    if (tw.t >= 1) tween.current = null;
   });
   return null;
 }
@@ -414,7 +534,7 @@ function ReadySignal({ onReady }: { onReady?: () => void }) {
   return null;
 }
 
-export default function VapeStage3D({ batteryPct, cravingActive, focus, puff, onReady }: StageProps) {
+export default function VapeStage3D({ batteryPct, cravingActive, focus, puff, onReady, onSelect, showLabels, viewShift = 0 }: StageProps) {
   const [rig, setRig] = useState<Rig | null>(null);
   const onRig = useCallback((r: Rig) => setRig((cur) => (cur === r ? cur : r)), []);
   return (
@@ -431,12 +551,15 @@ export default function VapeStage3D({ batteryPct, cravingActive, focus, puff, on
           batteryPct={batteryPct}
           cravingActive={cravingActive}
           puff={puff}
+          focus={focus}
+          onSelect={onSelect}
+          showLabels={showLabels}
           onRig={onRig}
         />
         <ReadySignal onReady={onReady} />
       </Suspense>
       <OrbitControls makeDefault enablePan={false} enableDamping dampingFactor={0.08} minDistance={1.4} maxDistance={11} rotateSpeed={0.7} zoomSpeed={0.6} />
-      <CameraRig focus={focus} rig={rig} />
+      <CameraRig focus={focus} rig={rig} viewShift={viewShift} />
     </Canvas>
   );
 }

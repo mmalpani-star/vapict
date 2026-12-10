@@ -1,16 +1,16 @@
 # Vapict
 
-**An AI companion for smart vapes.** Vapict pairs with a vape over Bluetooth Low Energy and reads the telemetry from every puff. Five ML-driven cards turn that data into plain answers about the user's habit.
+**An AI companion for smart vapes.** Vapict pairs with a vape over Bluetooth Low Energy and reads the telemetry from every puff. Behind the scenes, ML models turn that data into four plain-English sections, each opened by tapping a labelled part of a 3D vape. A separate news page links the user's habits to health research.
 
 > Built for **Arbiter Hacks V1 · General Track**. It is 100% software: a realistic BLE GATT simulator stands in for the hardware, and a Web Bluetooth bridge is ready for a real device.
 
-| Card | Question it answers | Engine |
+| Section (on-screen) | Question it answers | Engine |
 |---|---|---|
-| **Lung impact** | *"What is this doing to me?"* e.g. `−12.7% Lung Efficiency — Driven by 187 puffs/day (2.2x typical) + 2.2 yrs of daily use at 5% nicotine salt` | `LungImpactModel`: gradient-boosted regressor + per-user ablation attributions |
-| **Peak craving windows** | *"When am I most likely to slip?"* e.g. `2:45 PM – 4:30 PM` and `10:30 PM – 12:30 AM`, with live countdowns | `RelapseWindowDetector`: recency-weighted von Mises circular KDE |
-| **Run-out forecast** | *"When does my battery or pod die?"* e.g. `~17h 52m · Battery dies Today 10:15 PM` | `DepletionForecaster`: Poisson GBM hourly puff rollout × personalised drain regression |
-| **Cohort rank** | *"How do I compare?"* e.g. `Top 10.1% of heaviest users · Cut 3 puffs/day to leave the top 10%` | `CohortPercentileRanker`: ECDF over a 10,000-user reference cohort |
-| **Today's evidence** | *"What does the science say about my habit?"* One cautionary study per day, matched to the user's pattern | `NewsCurator`: TF-IDF habit-profile matcher over curated studies + live RSS |
+| **01 Lung health** (mouthpiece) | *"What is this doing to me?"* e.g. `−12.7% Lung Efficiency — Driven by 187 puffs/day (2.2x typical) + 2.2 yrs of daily use at 5% nicotine salt` | `LungImpactModel`: gradient-boosted regressor + per-user ablation attributions |
+| **02 Craving times** (right side) | *"When am I most likely to slip?"* e.g. `2:45 PM – 4:30 PM` and `10:30 PM – 12:30 AM`, with live countdowns | `RelapseWindowDetector`: recency-weighted von Mises circular KDE |
+| **03 You vs. others** (left side) | *"How do I compare?"* e.g. `Top 10.1% of heaviest users · Cut 3 puffs/day to leave the top 10%` | `CohortPercentileRanker`: ECDF over a 10,000-user reference cohort |
+| **04 Battery & pod** (front display) | *"When does my battery or pod die?"* e.g. `~17h 52m · Battery dies Today 10:15 PM` | `DepletionForecaster`: Poisson GBM hourly puff rollout × personalised drain regression |
+| **Health news** (`/news`, NEWS ↗ button) | *"What does the science say about my habit?"* Today's pick plus every study, sorted by how well it matches the user | `NewsCurator`: TF-IDF habit-profile matcher over curated studies + live RSS |
 
 ---
 
@@ -22,7 +22,7 @@ Requirements: Python 3.11+ and Node 20+. You don't need API keys or hardware.
 make setup        # backend venv + pip install, frontend npm install
 make backend      # http://localhost:8000  (first boot seeds data + trains models in about 5 s)
 make frontend     # http://localhost:3000  (in a second terminal)
-make test         # 14 backend tests
+make test         # 15 backend tests
 ```
 
 Without `make`:
@@ -40,25 +40,30 @@ Set `VAPICT_OFFLINE=1` to skip the live RSS fetch (curated studies are always av
 
 The UI is styled like a piece of industrial hardware rather than a SaaS dashboard: matte obsidian `#0A0A0B`, off-white ink `#F4F4F5`, monospace tabular numerals, 1px hairline rules, and one signal accent, international orange `#FF4D2D`.
 
-* **3D stage (left, 55%):** an interactive model of the device (`react-three-fiber` + `drei`: `useGLTF`, `<Environment preset="city">` with an offline studio-light fallback, `<ContactShadows>`, damped orbit and idle levitation). The model is wired to live state:
+* **3D stage (full width):** an interactive model of the device (`react-three-fiber` + `drei`: `useGLTF`, `<Environment preset="city">` with an offline studio-light fallback, `<ContactShadows>`, damped orbit and idle levitation). The model is wired to live state:
   * **Puff / binge:** recoil tilt, an orange glow ring that traces the mouthpiece base, and rising vapor wisps sized by `puff_duration_ms`.
   * **Battery:** the front display panel and rim light glow emerald above 50%, amber at 20–50%, and pulsing crimson below 20%. The glow breathes harder during an active craving window.
-  * **Camera presets:** clicking a module swings the camera to it: a macro on the airway (lung), a side profile (cravings), a top-down tilt (run-out), an isometric view (cohort) and a low hero shot (evidence).
-  * **HUD corners:** cell voltage, pod and LED state; a live puff counter; a ticker of raw GATT hex bytes; compact simulator triggers.
-* **Editorial rail (right, 45%):** five borderless, numbered modules: oversized readouts, a 24h craving timeline, model-vs-constant-rate run-out bars, the cohort distribution curve with the top-10% cut-off, and an evidence footnote with a PubMed link.
-* **Guide:** the header button opens a plain-English walkthrough and turns on "In plain English" notes inside each module, for non-technical viewers.
-* **Deep links for presenting:** `?focus=lung|relapse|runout|cohort|news` and `?guide=1` (`&drawer=0` keeps the drawer closed).
+  * **Labelled parts:** four clickable labels are pinned to the model: **01 Lung health** on the mouthpiece, **02 Craving times** on the right side, **03 You vs. others** on the left side and **04 Battery & pod** on the front display. Tapping one swings the camera to that part and opens only that section. On phones the labels show short names (Lungs, Cravings, Compare, Battery) and the camera pulls back so they stay on screen.
+  * **HUD corners:** battery (with LED colour and "Good / Getting low / Very low"), pod level and nicotine; puffs today; and "Try it" demo buttons (Puff, Binge, +1 hour, +6 hours, Charge, New pod, Reset).
+* **Section panel:** the opened section docks on the right (it sits under the vape on phones), with ✕ to close and tabs to jump between sections. All copy is plain English with no model names or statistics jargon:
+  * *Lung health:* one big number, "your lungs work about 13% less well than someone who doesn't vape", and the top 3 causes as simple sentences.
+  * *Craving times:* a countdown to the next craving time, the two daily windows ("you vape about 2× as much as usual"), and a simple day bar with a "now" marker.
+  * *You vs. others:* "You vape more than 90 out of 100 people who vape", shown as a 10×10 dot grid, plus your puffs a day vs. a typical vaper.
+  * *Battery & pod:* "Your battery will die in 17h 18m, around today at 10:35 PM", with puffs left for battery and pod.
+* **Guide (section by section):** the header button starts a 6-step tour in a single card (Back/Next, clickable progress, ←/→/Esc). Each step opens its section on the vape; the last highlights the Try-it buttons.
+* **Health news (`/news`):** the **NEWS ↗** button at the top left opens a separate page in a new tab: today's pick, "what we looked at in your vaping" (plain labels such as *many puffs in a row* and *vaping late at night*), and every story sorted by match, with an All / Studies / News filter.
+* **Deep links for presenting:** `?section=lungs|cravings|compare|battery` and `?guide=1&step=3` (open the tour at a given step).
 
 3D model: ["Vape BerryCloud Conzept"](https://sketchfab.com/3d-models/vape-berrycloud-conzept-6bd202815aeb49b982e0ae3d89269b4e) by Fabio Rinaldo Roloff, licensed [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/). It ships in `frontend/public/models/vape.glb`.
 
 ## 60-second demo script
 
 1. Open the dashboard. The status bar shows the paired **Vapict Pod S1** over a simulated GATT link, with voltage, wattage and puffs today.
-2. Tap **BINGE** on the stage. The device recoils, the mouthpiece ring flares orange, and vapor rises while 10–16 real 18-byte GATT packets scroll through the hex ticker. Lung impact, cohort rank and run-out time recalculate, and changed readouts flash with a ▲ delta.
-3. Tap **+6H** a few times. The simulated clock advances and the user puffs naturally along their own circadian curve. As the battery drains, the device LED shifts from emerald to amber to pulsing crimson. When you reach a craving window it turns **Active** and counts down to its end.
-4. Click any module on the right to swing the camera to the matching part of the device. Press **Guide** for the plain-English version.
-5. Point at the run-out module. The forecaster expects the battery to die *inside* tonight's craving window. A naive constant-rate estimate would be about 2 hours late.
-6. **CHG** / **POD** send status heartbeats. **RST** regenerates 30 days of history and retrains the models.
+2. Tap **BINGE** on the stage. The device recoils, the mouthpiece ring flares orange, and vapor rises while 10–16 real 18-byte GATT packets are ingested. Lung health, your rank vs. others and the battery countdown all update.
+3. Tap **+6 hours** a few times. The simulated clock advances and the user puffs naturally along their own circadian curve. As the battery drains, the device LED shifts from emerald to amber to pulsing crimson. When you reach a craving time, the HUD shows **Craving time now**.
+4. Tap a label on the vape (e.g. **01 Lung health** on the mouthpiece) to swing the camera there and open that section. Press **Guide** for a step-by-step tour, or **NEWS ↗** for health news in a new tab.
+5. Open **04 Battery & pod**. The forecaster expects the battery to die *inside* tonight's craving window. A naive constant-rate estimate would be about 2 hours late.
+6. **Charge** / **New pod** send status heartbeats. **Reset** regenerates 30 days of history and retrains the models.
 
 ---
 
@@ -71,8 +76,8 @@ The UI is styled like a piece of industrial hardware rather than a SaaS dashboar
  └──────────────┘                        │ POST /api/ble/simulate | fast-forward | charge | swap-pod     │
  ┌──────────────┐                        │     (BleSimulator: physics + behaviour model ─▶ encode)       │
  │ Next.js + R3F│◀── GET /api/dashboard ─│                                                               │
- │ 3D stage +   │    every 4 s           │  inference.build_dashboard():                                 │
- │ 5-module rail│                        │   features ─▶ LungImpactModel ─▶ RelapseWindowDetector        │
+ │ 3D vape with │    every 4 s           │  inference.build_dashboard():                                 │
+ │ 4 tap-to-open│                        │   features ─▶ LungImpactModel ─▶ RelapseWindowDetector        │
  └──────────────┘                        │            ─▶ DepletionForecaster ─▶ CohortPercentileRanker   │
                                          │            ─▶ NewsCurator                                     │
                                          └───────────────────────────────────────────────────────────────┘
@@ -95,10 +100,11 @@ vapict/
 │   │   └── routers/             dashboard.py, ble.py
 │   └── tests/test_ml_and_api.py
 └── frontend/src/
-    ├── app/page.tsx             split layout (3D stage + editorial rail), polling, puff signals, Web Bluetooth
-    ├── components/              VapeStage3D (R3F scene), StageHud, GuideDrawer, BleStatusHeader,
-    │                            LungImpactCard, RelapseWindowsCard, BatteryLifeCard, PercentileCard, DailyNewsCard
-    └── lib/                     api.ts, ble.ts (Web Bluetooth), focus.ts (camera keys + guide copy), led.ts, types.ts
+    ├── app/news/page.tsx        health news page (opens in a new tab)
+    ├── app/page.tsx             3D stage + docked section panel, polling, puff signals, Web Bluetooth
+    ├── components/              VapeStage3D (R3F scene + labelled hotspots), StageHud, SectionPanel, GuideTour,
+    │                            BleStatusHeader, sections/{Lung,Craving,Compare,Battery}Section
+    └── lib/                     api.ts, ble.ts (Web Bluetooth), focus.ts (sections, camera keys, guide copy), led.ts, types.ts
 public/models/vape.glb           CC BY 3D model
 ```
 
@@ -188,6 +194,7 @@ An exact empirical CDF over the 10,000 cohort rows in SQLite. The user's *recenc
 | POST | `/api/ble/fast-forward` | `{"hours": 1–72}`: advance the user's clock with natural puffs |
 | POST | `/api/ble/charge`, `/api/ble/swap-pod` | Status heartbeats |
 | POST | `/api/ble/reset` | Re-seed 30 days of history and retrain |
+| GET | `/api/news/{user_id}` | Today's pick + full evidence library ranked for the user's habit profile |
 | GET | `/api/ble/gatt` | GATT profile JSON |
 | GET | `/api/metrics` | Training metrics (`metrics.json`) |
 
@@ -195,7 +202,7 @@ Interactive docs: http://localhost:8000/docs
 
 ## Tests
 
-`make test` runs 14 tests covering: GATT round-trip and CRC rejection, the OCV curve, per-puff drain, dose-response monotonicity, the circular KDE across midnight, recovery of two planted craving windows, ECDF correctness, the bounds of all 5 cards, models beating their baselines, a binge raising puffs/lung impact and draining the battery, raw-hex ingestion and bad-CRC rejection, fast-forward and charge, and a 404 for an unknown user.
+`make test` runs 15 tests covering: GATT round-trip and CRC rejection, the OCV curve, per-puff drain, dose-response monotonicity, the circular KDE across midnight, recovery of two planted craving windows, ECDF correctness, the bounds of all 5 cards, models beating their baselines, a binge raising puffs/lung impact and draining the battery, raw-hex ingestion and bad-CRC rejection, news feed ranking, fast-forward and charge, and a 404 for an unknown user.
 
 ## Honest limitations
 

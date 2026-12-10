@@ -169,5 +169,18 @@ def test_fast_forward_and_charge(client):
     assert charged["ble"]["battery_pct"] > 99
 
 
+def test_news_feed_ranks_library_with_todays_pick(client):
+    r = client.get("/api/news/1")
+    assert r.status_code == 200
+    feed = r.json()
+    arts = feed["articles"]
+    assert len(arts) == feed["corpus_size"] >= 14
+    assert sum(a["is_today"] for a in arts) == 1
+    assert feed["today"]["title"] == next(a["title"] for a in arts if a["is_today"])
+    assert arts[0]["relevance"] == 1.0
+    assert all(a["relevance"] >= b["relevance"] for a, b in zip(arts, arts[1:]))
+    assert feed["signals"] and abs(sum(s["weight"] for s in feed["signals"]) - 1) < 0.01
+
+
 def test_unknown_user_404(client):
     assert client.get("/api/dashboard/999").status_code == 404

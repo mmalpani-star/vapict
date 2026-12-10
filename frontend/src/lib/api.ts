@@ -1,4 +1,4 @@
-import type { Dashboard, IngestResult } from "./types";
+import type { Dashboard, IngestResult, NewsFeed } from "./types";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 export const USER_ID = 1;
@@ -18,6 +18,7 @@ const post = <T>(path: string, body: object = {}) =>
 
 export const api = {
   dashboard: () => req<Dashboard>(`/api/dashboard/${USER_ID}`),
+  news: () => req<NewsFeed>(`/api/news/${USER_ID}`),
   puff: () => post<IngestResult>("/api/ble/simulate", { mode: "single" }),
   binge: () => post<IngestResult>("/api/ble/simulate", { mode: "binge" }),
   fastForward: (hours: number) => post<IngestResult>("/api/ble/fast-forward", { hours }),

@@ -90,6 +90,7 @@ export interface NewsCard {
   matched_signals: string[];
   reason: string;
   date: string;
+  primary_signal?: string;
 }
 
 export interface BleStatus {
@@ -142,4 +143,17 @@ export interface IngestResult {
   packets: IngestPacket[];
   sim_now: string;
   message: string;
+}
+
+export interface RankedArticle extends NewsCard {
+  relevance: number;
+  is_today: boolean;
+}
+
+export interface NewsFeed {
+  today: NewsCard | null;
+  articles: RankedArticle[];
+  signals: { key: string; label: string; weight: number }[];
+  date: string;
+  corpus_size: number;
 }

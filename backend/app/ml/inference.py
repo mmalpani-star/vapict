@@ -623,3 +623,13 @@ def build_dashboard(session: Session, user: User) -> dict:
         "news": news,
         "features": {k: (round(v, 3) if isinstance(v, float) else v) for k, v in feats.items()},
     }
+
+
+def build_news_feed(session: Session, user: User) -> dict:
+    eng = Engines.get(session)
+    now = sim_now(user)
+    puffs = load_puffs(session, user.id, now)
+    feats = compute_features(puffs, now, user.tenure_days, last_packet(session, user.id, now))
+    feed = eng["news"].feed(feats, now.date())
+    feed["corpus_size"] = len(eng["news"].articles)
+    return feed

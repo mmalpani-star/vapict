@@ -203,13 +203,13 @@ def refresh_live_news(session: Session) -> int:
 # Habit profile -> article matching
 # --------------------------------------------------------------------------- #
 HABIT_SIGNALS = {
-    "late_night": ("late-night vaping", "sleep REM night late night bedtime insomnia midnight nicotine stimulant"),
-    "long_draws": ("long, deep draws", "deep inhalation long draws airway inflammation mucus lung neutrophil"),
-    "high_wattage": ("high-wattage coil", "high wattage voltage power coil temperature heat formaldehyde carbonyl metal"),
-    "high_nicotine": ("high-strength nicotine salt", "nicotine salt 5% high concentration dependence addiction pod delivery"),
-    "heavy_use": ("heavy daily puff count", "heavy daily use frequency respiratory disease bronchitis COPD asthma cough"),
-    "binge": ("binge bursts", "binge burst acute session craving compulsive dependence high power"),
-    "long_tenure": ("years of exposure", "chronic long tenure years cardiovascular heart vascular"),
+    "late_night": ("vaping late at night", "sleep REM night late night bedtime insomnia midnight nicotine stimulant"),
+    "long_draws": ("long, deep puffs", "deep inhalation long draws airway inflammation mucus lung neutrophil"),
+    "high_wattage": ("high power setting", "high wattage voltage power coil temperature heat formaldehyde carbonyl metal"),
+    "high_nicotine": ("strong nicotine", "nicotine salt 5% high concentration dependence addiction pod delivery"),
+    "heavy_use": ("lots of puffs a day", "heavy daily use frequency respiratory disease bronchitis COPD asthma cough"),
+    "binge": ("many puffs in a row", "binge burst acute session craving compulsive dependence high power"),
+    "long_tenure": ("years of vaping", "chronic long tenure years cardiovascular heart vascular"),
 }
 
 
@@ -240,10 +240,7 @@ class NewsCurator:
         self.vectorizer = TfidfVectorizer(stop_words="english", ngram_range=(1, 2), sublinear_tf=True)
         self.matrix = self.vectorizer.fit_transform(docs) if docs else None
 
-    def pick(self, features: dict, today: date) -> dict | None:
-        if not self.articles:
-            return None
-        signals = habit_signals(features) or [("heavy_use", 1.0)]
+    def _scores(self, signals: list[tuple[str, float]], today: date) -> np.ndarray:
         query = " ".join(" ".join([HABIT_SIGNALS[k][1]] * max(1, round(w * 2))) for k, w in signals)
         scores = cosine_similarity(self.vectorizer.transform([query]), self.matrix).ravel()
         # Small freshness boost for live news from the last week.
@@ -254,16 +251,17 @@ class NewsCurator:
                     scores[i] += 0.05 if age <= 7 else 0.0
                 except ValueError:
                     pass
-        # One article per day: rotate deterministically among near-ties by date.
-        top = float(scores.max())
-        candidates = [i for i in np.argsort(-scores) if scores[i] >= top - 0.03]
-        day_hash = int(hashlib.sha1(today.isoformat().encode()).hexdigest(), 16)
-        idx = int(candidates[day_hash % len(candidates)])
-        a = self.articles[idx]
-        # Explain with the habit signal this article actually matches best.
+        return scores
+
+    def _primary_signal(self, signals: list[tuple[str, float]], idx: int) -> str:
+        """The habit signal this article actually matches best."""
         sig_vecs = self.vectorizer.transform([HABIT_SIGNALS[k][1] for k, _ in signals])
         sig_sims = cosine_similarity(sig_vecs, self.matrix[idx]).ravel() * np.array([w for _, w in signals])
-        primary = signals[int(np.argmax(sig_sims))][0]
+        return signals[int(np.argmax(sig_sims))][0]
+
+    def _card(self, idx: int, score: float, signals, today: date) -> dict:
+        a = self.articles[idx]
+        primary = self._primary_signal(signals, idx)
         return {
             "title": a.title,
             "source": a.source,
@@ -271,8 +269,46 @@ class NewsCurator:
             "url": a.url,
             "summary": a.summary,
             "origin": a.origin,
-            "score": round(float(scores[idx]), 3),
+            "score": round(float(score), 3),
             "matched_signals": [HABIT_SIGNALS[k][0] for k, _ in signals[:3]],
-            "reason": f"Picked for your {HABIT_SIGNALS[primary][0]} pattern",
+            "primary_signal": HABIT_SIGNALS[primary][0],
+            "reason": f"Picked because of {HABIT_SIGNALS[primary][0]}",
+            "date": today.isoformat(),
+        }
+
+    def _pick_index(self, scores: np.ndarray, today: date) -> int:
+        # One article per day: rotate deterministically among near-ties by date.
+        top = float(scores.max())
+        candidates = [i for i in np.argsort(-scores) if scores[i] >= top - 0.03]
+        day_hash = int(hashlib.sha1(today.isoformat().encode()).hexdigest(), 16)
+        return int(candidates[day_hash % len(candidates)])
+
+    def pick(self, features: dict, today: date) -> dict | None:
+        if not self.articles:
+            return None
+        signals = habit_signals(features) or [("heavy_use", 1.0)]
+        scores = self._scores(signals, today)
+        idx = self._pick_index(scores, today)
+        return self._card(idx, scores[idx], signals, today)
+
+    def feed(self, features: dict, today: date) -> dict:
+        """Today's pick + the whole library ranked by relevance to this user's habits."""
+        signals = habit_signals(features) or [("heavy_use", 1.0)]
+        if not self.articles:
+            return {"today": None, "articles": [], "signals": []}
+        scores = self._scores(signals, today)
+        pick_idx = self._pick_index(scores, today)
+        top = float(scores.max()) or 1.0
+        ranked = []
+        for i in np.argsort(-scores):
+            card = self._card(int(i), scores[i], signals, today)
+            card["relevance"] = round(float(scores[i]) / top, 3)
+            card["is_today"] = int(i) == pick_idx
+            ranked.append(card)
+        total_w = sum(w for _, w in signals)
+        return {
+            "today": self._card(pick_idx, scores[pick_idx], signals, today),
+            "articles": ranked,
+            "signals": [{"key": k, "label": HABIT_SIGNALS[k][0], "weight": round(w / total_w, 3)} for k, w in signals],
             "date": today.isoformat(),
         }

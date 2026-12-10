@@ -72,6 +72,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(dashboard.router)
+app.include_router(dashboard.news_router)
 app.include_router(ble.router)
 
 

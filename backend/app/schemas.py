@@ -157,6 +157,7 @@ class NewsCard(BaseModel):
     matched_signals: list[str]
     reason: str
     date: str
+    primary_signal: Optional[str] = None
 
 
 class BleStatus(BaseModel):

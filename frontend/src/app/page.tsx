@@ -4,33 +4,29 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, API_URL } from "@/lib/api";
 import { connectVapictDevice, webBluetoothSupported, type BleLink } from "@/lib/ble";
-import type { FocusKey } from "@/lib/focus";
+import { SECTION_ALIAS, type FocusKey, type SectionKey } from "@/lib/focus";
 import type { Dashboard, IngestResult } from "@/lib/types";
 import BleStatusHeader from "@/components/BleStatusHeader";
-import StageHud, { type GattLine, type SimAction } from "@/components/StageHud";
-import GuideDrawer from "@/components/GuideDrawer";
-import LungImpactCard from "@/components/LungImpactCard";
-import RelapseWindowsCard from "@/components/RelapseWindowsCard";
-import BatteryLifeCard from "@/components/BatteryLifeCard";
-import PercentileCard from "@/components/PercentileCard";
-import DailyNewsCard from "@/components/DailyNewsCard";
+import StageHud, { type SimAction } from "@/components/StageHud";
+import GuideTour, { TOUR } from "@/components/GuideTour";
+import SectionPanel from "@/components/SectionPanel";
 import type { PuffSignal } from "@/components/VapeStage3D";
 
 // WebGL is client-only.
 const VapeStage3D = dynamic(() => import("@/components/VapeStage3D"), { ssr: false });
 
 const POLL_MS = 4000;
+const PANEL_W = 460; // desktop section panel width (px)
 
 export default function Home() {
   const [data, setData] = useState<Dashboard | null>(null);
   const [prev, setPrev] = useState<Dashboard | null>(null);
   const [anchor, setAnchor] = useState(() => Date.now());
   const [error, setError] = useState<string | null>(null);
+  // One state drives both the camera and which section is open.
   const [focus, setFocus] = useState<FocusKey>("overview");
-  const [guideOn, setGuideOn] = useState(false);
-  const [guideOpen, setGuideOpen] = useState(false);
+  const [tourStep, setTourStep] = useState<number | null>(null);
   const [puff, setPuff] = useState<PuffSignal | null>(null);
-  const [gatt, setGatt] = useState<GattLine[]>([]);
   const [busy, setBusy] = useState<SimAction | null>(null);
   const [modelReady, setModelReady] = useState(false);
   const [packetFlash, setPacketFlash] = useState(false);
@@ -41,15 +37,11 @@ export default function Home() {
   const expectSeq = useRef<number | null>(null); // seq we already animated locally
   const link = useRef<BleLink | null>(null);
   const puffId = useRef(0);
-  const gattId = useRef(0);
+  const lastOpen = useRef<SectionKey | null>(null);
+  const [isDesktop, setIsDesktop] = useState(false);
 
   const firePuff = useCallback((durations: number[], binge: boolean) => {
     if (durations.length) setPuff({ id: ++puffId.current, durations, binge });
-  }, []);
-
-  const pushGatt = useCallback((hexes: string[]) => {
-    const lines = hexes.filter(Boolean).map((hex) => ({ id: ++gattId.current, hex }));
-    if (lines.length) setGatt((g) => [...lines.reverse(), ...g].slice(0, 8));
   }, []);
 
   const refresh = useCallback(async () => {
@@ -64,32 +56,37 @@ export default function Home() {
       if (lastSeq.current !== null && seq > lastSeq.current) {
         setPacketFlash(true);
         setTimeout(() => setPacketFlash(false), 1600);
-        // Packets we didn't send ourselves (e.g. a paired device): animate them too.
+        // Puffs we didn't send ourselves (e.g. a paired device): animate them too.
         if (expectSeq.current === null || seq > expectSeq.current) {
           firePuff(Array(Math.min(6, seq - lastSeq.current)).fill(2600), false);
-          if (d.ble.last_packet_hex) pushGatt([d.ble.last_packet_hex]);
         }
       }
       lastSeq.current = seq;
     } catch (e) {
       setError((e as Error).message);
     }
-  }, [firePuff, pushGatt]);
+  }, [firePuff]);
 
   useEffect(() => {
     setWebBle((w) => ({ ...w, supported: webBluetoothSupported() }));
-    // Deep links for presenting: ?focus=lung|relapse|runout|cohort|news  ?guide=1
+    const mq = window.matchMedia("(min-width: 1024px)");
+    const onMq = () => setIsDesktop(mq.matches);
+    onMq();
+    mq.addEventListener("change", onMq);
+    // Deep links for presenting: ?section=lungs|cravings|compare|battery  ?guide=1&step=3
     const q = new URLSearchParams(window.location.search);
-    const f = q.get("focus");
-    if (f && ["lung", "relapse", "runout", "cohort", "news"].includes(f)) setFocus(f as FocusKey);
+    const sec = SECTION_ALIAS[q.get("section") ?? q.get("focus") ?? ""];
+    if (sec) setFocus(sec);
     if (q.get("guide") === "1") {
-      setGuideOn(true);
-      setGuideOpen(q.get("drawer") !== "0");
+      const n = Math.min(Math.max(Number(q.get("step") ?? 1) - 1, 0), TOUR.length - 1) || 0;
+      setTourStep(n);
+      setFocus(TOUR[n].open);
     }
     refresh();
     const id = setInterval(refresh, POLL_MS);
     return () => {
       clearInterval(id);
+      mq.removeEventListener("change", onMq);
       link.current?.disconnect();
     };
   }, [refresh]);
@@ -109,14 +106,12 @@ export default function Home() {
       const r = await calls[a]();
       if ("packets" in r) {
         expectSeq.current = (lastSeq.current ?? 0) + r.ingested;
-        pushGatt(r.packets.slice(-4).map((p) => p.raw_hex ?? ""));
         if (a === "puff" || a === "binge") {
           firePuff(r.packets.filter((p) => p.kind === "puff").map((p) => p.puff_duration_ms), a === "binge");
         }
       } else {
         expectSeq.current = null;
         lastSeq.current = null;
-        setGatt([]);
       }
       await refresh();
     } catch (e) {
@@ -131,7 +126,6 @@ export default function Home() {
     try {
       link.current = await connectVapictDevice(
         async (hex) => {
-          pushGatt([hex]);
           firePuff([2600], false);
           const r = await api.ingestRaw(hex).catch(() => null);
           if (r) expectSeq.current = (lastSeq.current ?? 0) + r.ingested;
@@ -145,42 +139,58 @@ export default function Home() {
     }
   }
 
-  const focusModule = useCallback((k: FocusKey) => {
+  const openSection = useCallback((k: FocusKey) => {
     setFocus(k);
-    if (k !== "overview") document.getElementById(`module-${k}`)?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    // On phones the panel sits under the vape: bring it into view.
+    if (k !== "overview" && window.matchMedia("(max-width: 1023px)").matches) {
+      requestAnimationFrame(() => document.getElementById("section-panel")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+    }
   }, []);
+  const selectSection = useCallback((k: SectionKey) => openSection(focus === k ? "overview" : k), [focus, openSection]);
 
-  const toggleGuide = () => {
-    setGuideOn((on) => !on);
-    setGuideOpen(!guideOn);
-  };
+  const goStep = useCallback(
+    (n: number) => {
+      const i = Math.min(Math.max(n, 0), TOUR.length - 1);
+      setTourStep(i);
+      openSection(TOUR[i].open);
+    },
+    [openSection],
+  );
+  const closeTour = useCallback(() => {
+    setTourStep(null);
+    setFocus("overview");
+  }, []);
+  const toggleGuide = () => (tourStep === null ? goStep(0) : closeTour());
 
   if (!data) {
     return (
       <main className="grid min-h-dvh place-items-center px-6 text-center font-mono text-[12px] tracking-[0.08em] uppercase">
         {error ? (
           <div className="max-w-md space-y-2">
-            <p className="text-signal">● API unreachable</p>
+            <p className="text-signal">● Can&apos;t reach the server</p>
             <p className="text-mute normal-case">
               Start the backend at <span className="text-paper">{API_URL}</span>: <span className="text-paper">make backend</span>
             </p>
           </div>
         ) : (
-          <p className="blink text-mute">Connecting to device…</p>
+          <p className="blink text-mute">Connecting to your vape…</p>
         )}
       </main>
     );
   }
 
   const cravingActive = data.relapse.windows.some((w) => w.status === "active");
+  const open: SectionKey | null = focus === "overview" ? null : focus;
+  if (open) lastOpen.current = open;
+  const shown = open ?? lastOpen.current; // keep content while the panel slides out
 
   return (
     <div className="flex min-h-dvh flex-col lg:h-dvh lg:overflow-hidden">
-      <BleStatusHeader ble={data.ble} packetFlash={packetFlash} webBle={webBle} onPair={pair} guideOn={guideOn} onGuide={toggleGuide} />
+      <BleStatusHeader ble={data.ble} packetFlash={packetFlash} webBle={webBle} onPair={pair} guideOn={tourStep !== null} onGuide={toggleGuide} />
 
-      <div className="flex-1 lg:grid lg:min-h-0 lg:grid-cols-[55fr_45fr]">
-        {/* Stage */}
-        <section className="relative h-[68svh] min-h-[460px] overflow-hidden border-b border-hair lg:h-full lg:border-r lg:border-b-0">
+      {/* The stage keeps a fixed size (no canvas resizing); on desktop the section panel slides over its right edge. */}
+      <div className="relative flex-1 lg:min-h-0">
+        <section id="stage" className="relative h-[72svh] min-h-[480px] overflow-hidden border-b border-hair lg:absolute lg:inset-0 lg:h-auto lg:border-b-0">
           <div className="stage-grid absolute inset-0" />
           <div className="absolute inset-0">
             <VapeStage3D
@@ -189,36 +199,38 @@ export default function Home() {
               focus={focus}
               puff={puff}
               onReady={() => setModelReady(true)}
+              onSelect={selectSection}
+              showLabels={modelReady}
+              viewShift={open && isDesktop ? PANEL_W : 0}
             />
           </div>
           <StageHud
             data={data}
-            gatt={gatt}
             busy={busy}
             onAction={runAction}
-            focus={focus}
-            onResetView={() => setFocus("overview")}
             modelReady={modelReady}
             cravingActive={cravingActive}
+            showHint={!open && tourStep === null}
+            highlightSim={tourStep !== null && !!TOUR[tourStep].highlightSim}
+            panelOpen={!!open && isDesktop}
           />
+          {error && <p className="absolute top-16 left-1/2 -translate-x-1/2 font-mono text-[11px] text-signal">● Connection hiccup, retrying…</p>}
         </section>
 
-        {/* Editorial rail */}
-        <section className="rail-scroll lg:min-h-0 lg:overflow-y-auto">
-          {error && <p className="border-b border-hair px-6 py-2 font-mono text-[11px] text-signal sm:px-8">● Link hiccup, retrying ({error})</p>}
-          <LungImpactCard data={data.lung} prev={prev?.lung} focus={focus} onFocus={focusModule} guide={guideOn} />
-          <RelapseWindowsCard data={data.relapse} anchor={anchor} focus={focus} onFocus={focusModule} guide={guideOn} />
-          <BatteryLifeCard data={data.depletion} anchor={anchor} focus={focus} onFocus={focusModule} guide={guideOn} />
-          <PercentileCard data={data.percentile} prev={prev?.percentile} focus={focus} onFocus={focusModule} guide={guideOn} />
-          <DailyNewsCard data={data.news} focus={focus} onFocus={focusModule} guide={guideOn} />
-          <footer className="px-6 py-6 font-mono text-[10.5px] leading-relaxed text-dim sm:px-8">
-            Estimates come from models trained on synthetic data calibrated to published population studies. Not medical advice. Free help
-            quitting: <span className="text-paper">1-800-QUIT-NOW</span>
-          </footer>
-        </section>
+        <aside
+          id="section-panel"
+          aria-hidden={!open}
+          className={`min-w-0 border-hair bg-ink lg:absolute lg:inset-y-0 lg:right-0 lg:z-10 lg:w-[460px] lg:border-l lg:shadow-[-24px_0_48px_rgb(0_0_0/0.45)] lg:transition-transform lg:duration-700 lg:ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            open ? "lg:translate-x-0" : "hidden lg:block lg:translate-x-full"
+          }`}
+        >
+          {shown && (
+            <SectionPanel section={shown} data={data} prev={prev} anchor={anchor} onSelect={(k) => openSection(k)} onClose={() => setFocus("overview")} />
+          )}
+        </aside>
       </div>
 
-      <GuideDrawer open={guideOpen} onClose={() => setGuideOpen(false)} onJump={focusModule} />
+      {tourStep !== null && <GuideTour step={tourStep} onStep={goStep} onClose={closeTour} />}
     </div>
   );
 }
