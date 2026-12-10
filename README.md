@@ -209,3 +209,14 @@ Interactive docs: http://localhost:8000/docs
 * All training data is **synthetic**. It is calibrated to published population ranges, but it is not patient data. The lung figure is a *modelled population-level estimate*, not a spirometry reading or a diagnosis, and the UI says so on the card and in the footer.
 * The demo user's 30-day history is generated from the same behaviour model the simulator uses. Web Bluetooth pairing needs Chrome or Edge on a device that speaks the Vapict GATT profile above.
 * Free help quitting in the US: **1-800-QUIT-NOW**.
+
+## Deployment (Vercel)
+
+Live at **https://vadict.vercel.app**. Two Vercel projects are linked to this repo and redeploy on every push to `main`:
+
+| Project | Root | What |
+|---|---|---|
+| `vadict` | `frontend/` | Next.js site; `NEXT_PUBLIC_API_URL` points at the API project |
+| `vadict-api` | `backend/` | FastAPI as a Python function (`backend/index.py`); demo DB + models live in `/tmp` and are seeded/trained on a cold start (a few seconds) |
+
+Because the API is serverless, demo state is per instance and resets when an instance is recycled.
