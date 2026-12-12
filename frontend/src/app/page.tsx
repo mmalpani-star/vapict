@@ -200,7 +200,10 @@ export default function Home() {
           onBell={() => undefined}
           offline={session.offline}
           account={session.account}
-          onAccount={() => setAccountOpen(session.account ? "save" : "login")}
+          onAccount={() => {
+            setOnboarding(null); // one form at a time; closing the account form brings setup back
+            setAccountOpen(session.account ? "save" : "login");
+          }}
         />
         <main className="grid flex-1 place-items-center px-6 text-center font-mono text-[12px] tracking-[0.08em] uppercase">
           {status === "error" ? (
@@ -260,6 +263,7 @@ export default function Home() {
               onSelect={selectSection}
               showLabels={modelReady}
               viewShift={open && isDesktop ? PANEL_W : 0}
+              paused={onboarding !== null || accountOpen !== null || tasksOpen || bellOpen || intent !== null}
             />
           </div>
           <TaperHud

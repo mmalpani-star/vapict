@@ -38,6 +38,8 @@ export interface StageProps {
   showLabels: boolean;
   /** Pixels of the canvas covered by the section panel on the right; the model re-centres in the rest. */
   viewShift?: number;
+  /** Stop rendering (a sheet covers the stage): saves GPU and memory while typing in forms. */
+  paused?: boolean;
 }
 
 
@@ -548,11 +550,11 @@ function ReadySignal({ onReady }: { onReady?: () => void }) {
   return null;
 }
 
-export default function VapeStage3D({ onReady, focus, viewShift = 0, ...device }: StageProps) {
+export default function VapeStage3D({ onReady, focus, viewShift = 0, paused = false, ...device }: StageProps) {
   const [rig, setRig] = useState<Rig | null>(null);
   const onRig = useCallback((r: Rig) => setRig((cur) => (cur === r ? cur : r)), []);
   return (
-    <Canvas dpr={[1, 2]} camera={{ fov: 30, position: [4.5, 1.4, 6.5], near: 0.05, far: 100 }} gl={{ antialias: true, alpha: true }}>
+    <Canvas frameloop={paused ? "never" : "always"} dpr={[1, 2]} camera={{ fov: 30, position: [4.5, 1.4, 6.5], near: 0.05, far: 100 }} gl={{ antialias: true, alpha: true }}>
       <ambientLight intensity={0.15} />
       <directionalLight position={[3, 6, 4]} intensity={0.8} />
       <Fallback fallback={<StudioLights />}>
