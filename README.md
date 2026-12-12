@@ -163,6 +163,7 @@ frontend/src/
 | POST | `/api/auth/register` | `user_id`, `username`, `password`: save this profile to an account; returns a token |
 | POST | `/api/auth/login` | `username`, `password`: returns the profile id and a token |
 | GET | `/api/auth/me` · POST `/api/auth/logout` | Who this token belongs to · end this device's session |
+| POST | `/api/auth/password` | `current_password`, `new_password`: change the signed-in account's password |
 | GET | `/api/push/config` | Whether Web Push is on, and the VAPID public key |
 | POST | `/api/push/subscribe` · `/api/push/unsubscribe` | Register this browser for notifications on a profile · remove it |
 | POST | `/api/push/test` | Push the craving alert as it reads now to every device on the profile |

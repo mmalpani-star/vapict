@@ -100,6 +100,19 @@ class AuthService:
             self._session.commit()
 
     # ---- queries --------------------------------------------------------------
+    def change_password(self, token: Optional[str], current: str, new: str) -> None:
+        """Change this login's password (needs the current one). Signed-in devices stay signed in."""
+        sess = self._session_for(token)
+        if sess is None:
+            raise Unauthorized("Not logged in.")
+        acct = self._session.get(Account, sess.user_id)
+        if acct is None or not verify_password(current, acct.password_hash):
+            raise Unauthorized("Your current password is wrong.")
+        if len(new) < MIN_PASSWORD:
+            raise InvalidInput(f"Use a password of at least {MIN_PASSWORD} characters.")
+        acct.password_hash = hash_password(new)
+        self._session.commit()
+
     def me(self, token: Optional[str]) -> AuthOut:
         sess = self._session_for(token)
         if sess is None:

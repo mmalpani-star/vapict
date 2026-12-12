@@ -70,3 +70,16 @@ def test_register_before_any_vape(client):
     assert r.status_code == 200
     tok = r.json()["token"]
     assert start(client, u, headers=H(tok)).status_code == 200
+
+
+def test_change_password(client):
+    u = "pwchange_user_01"
+    tok = client.post("/api/auth/register", json={"user_id": u, "username": "pw_changer", "password": "old-password"}).json()["token"]
+    change = lambda **kw: client.post("/api/auth/password", json=kw, headers=H(tok))
+    assert change(current_password="wrong-one", new_password="Madhu@22102007").status_code == 401
+    assert change(current_password="old-password", new_password="short").status_code == 422
+    assert change(current_password="old-password", new_password="Madhu@22102007").status_code == 204
+    login = lambda pw: client.post("/api/auth/login", json={"username": "pw_changer", "password": pw}).status_code
+    assert login("old-password") == 401 and login("Madhu@22102007") == 200
+    assert client.get("/api/auth/me", headers=H(tok)).status_code == 200  # still signed in
+    assert client.post("/api/auth/password", json={"current_password": "x", "new_password": "longenough"}).status_code == 401
