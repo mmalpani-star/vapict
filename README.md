@@ -2,6 +2,8 @@
 
 **Quit vaping gradually by making every vape last longer.** If one disposable lasts you 4 days today, Vapict helps the next one last 7, then 10, until a single vape lasts 14 days or more. There's no hardware to buy. A few times a day your phone asks **"Did you puff?"** and you answer with one tap from the lock screen: **No**, **Yes (1–5)** or **Yes (6+)**.
 
+**The main screen leads with your to-do list.** Your most urgent task, its deadline and what you lose if you miss it sit at the top, with a Done button; during a craving time that card turns red: *don't vape, do this instead*. How soon the vape runs out at your current rate sits just under it, only as the reason not to take a puff right now. The aim is to swap the puff for the task.
+
 It runs in two places: **in a laptop browser** (Next.js) and **as a native iPhone app** (Capacitor). Both use the same code and talk to the same FastAPI backend.
 
 | On the 3D vape | What it tells you | Engine |
@@ -10,7 +12,7 @@ It runs in two places: **in a laptop browser** (Next.js) and **as a native iPhon
 | **02 Craving times** (right side) | Your two hardest times of day, learned from your check-ins, which unlock craving alerts | `RelapseWindowDetector` (circular KDE) |
 | **03 Lung health** (mouthpiece) | Estimated lung-function loss and which habit drives it | `LungImpactModel` (gradient boosting) |
 | **04 You vs. others** (left side) | Daily puffs compared to 10,000 vapers | `CohortPercentileRanker` (ECDF) |
-| **News** (top left) | Health studies picked for your habits | `NewsCurator` (TF-IDF) |
+| **News** (card at the bottom) | Today's health study picked for your habits; *All news* opens the full feed | `NewsCurator` (TF-IDF) |
 
 Live: **https://vapict-app.vercel.app**
 

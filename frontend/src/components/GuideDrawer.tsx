@@ -49,7 +49,7 @@ export const GUIDE_STEPS: GuideStep[] = [
     title: "04 · You vs. others",
     text: "How many days you've stayed under your daily limit, and how many puffs a day you take compared to 10,000 other people who vape.",
     open: "cohort",
-    hint: "Need a break? Turn either switch off anytime from the bell (top right). NEWS (top left) has health stories picked for your habits.",
+    hint: "Need a break? Turn either switch off anytime from the bell (top right). The news card at the bottom of the main screen has a health story picked for your habits.",
   },
 ];
 

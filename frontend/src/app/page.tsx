@@ -268,6 +268,10 @@ export default function Home() {
           </div>
           <TaperHud
             data={data}
+            todos={session.todos}
+            isNative={session.platform !== "web"}
+            onDoneTask={(id) => session.toggleTaskDone(id, true)}
+            onOpenTasks={() => setTasksOpen(true)}
             panelOpen={!!open && isDesktop}
             showHint={!open && guideStep === null && modelReady}
             onLog={() => session.openCheckin()}

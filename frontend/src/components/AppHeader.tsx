@@ -42,21 +42,6 @@ export default function AppHeader({
         <span className="text-[12px] font-semibold tracking-[0.16em] text-paper sm:text-[13px] sm:tracking-[0.22em]">VAPICT</span>
       </a>
 
-      <a
-        href="/news/"
-        target={isNative ? undefined : "_blank"}
-        rel="noopener noreferrer"
-        title="Health news picked for your habits"
-        className="group flex shrink-0 items-center gap-2 border-r border-hair px-3 text-paper transition-colors hover:bg-signal hover:text-ink sm:px-5"
-      >
-        <span className="relative flex h-1.5 w-1.5">
-          <span className="absolute inset-0 animate-ping rounded-full bg-signal opacity-60 group-hover:bg-ink" />
-          <span className="relative h-1.5 w-1.5 rounded-full bg-signal group-hover:bg-ink" />
-        </span>
-        <span className="font-semibold tracking-[0.14em]">News</span>
-        {!isNative && <span className="hidden text-mute sm:inline transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-ink">↗</span>}
-      </a>
-
       <div className="flex min-w-0 flex-1 items-center gap-3 overflow-hidden px-2 whitespace-nowrap normal-case sm:px-6">
         {offline && <span className="text-[12px] tracking-normal text-signal">● Offline, saving answers on this device</span>}
       </div>
