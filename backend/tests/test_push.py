@@ -56,3 +56,17 @@ def test_push_routes_without_keys_and_admin_route_hidden(client):
     assert client.post("/api/push/tick").json()["sent"] == 0
     r = client.post("/api/admin/test-profile", json={"username": "x_admin", "password": "password123"})
     assert r.status_code == 404
+
+
+def test_delete_profile_removes_login_and_data():
+    from core.database import Account, Checkin, User
+    from domain.test_profile import delete_profile
+
+    s = SessionLocal()
+    out = _profile(s, "push_delete")
+    PushService(s, sender=lambda sub, p: "ok").subscribe(out.user_id, "https://push.example/d", "p" * 20, "a" * 8)
+    assert delete_profile(s, "PUSH_delete") > 10
+    assert s.get(User, out.user_id) is None
+    assert s.query(Account).filter_by(username="push_delete").count() == 0
+    assert s.query(Checkin).filter_by(user_id=out.user_id).count() == 0
+    s.close()

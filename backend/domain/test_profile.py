@@ -1,7 +1,7 @@
 """Build a ready-to-test profile: a few days of answers that make the model learn a
 craving time starting a few minutes from now, with craving alerts switched on.
 
-Used by POST /api/admin/test-profile (needs ADMIN_KEY) to try notifications end to end
+Used by POST /api/admin/test-profile (and DELETE /api/admin/profile/{username} to remove it) (needs ADMIN_KEY) to try notifications end to end
 without waiting days for real data. The answers go through the normal services with a
 shifted clock, so they are stored exactly like real ones.
 """
@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from core.clock import fmt_clock, utcnow, zone
 from core.database import NotificationSettings, User
 from domain.auth_service import AuthService
+from domain.errors import NotFound
 from domain.taper_engine import TaperService
 from domain.todo_service import TodoService
 from schemas import CheckinRequest, StartDeviceRequest, SeedProfileOut, SeedProfileRequest
@@ -83,3 +84,20 @@ def _in_daily_band(start: datetime, end: datetime, band_start: datetime) -> bool
         if start < b and a < end:
             return True
     return False
+
+
+def delete_profile(session: Session, username: str) -> int:
+    """Delete a login and everything stored for its profile. Returns rows removed."""
+    from core.database import Account, AuthSession, Checkin, Device, PushSubscription, TodoItem
+
+    account = session.query(Account).filter(Account.username == username.strip().lower()).one_or_none()
+    if account is None:
+        raise NotFound("No account with that username.")
+    uid = account.user_id
+    removed = 0
+    # children first: Postgres enforces the foreign keys
+    for model in (Checkin, TodoItem, PushSubscription, AuthSession, Device, Account, NotificationSettings):
+        removed += session.query(model).filter(model.user_id == uid).delete(synchronize_session=False)
+    removed += session.query(User).filter(User.id == uid).delete(synchronize_session=False)
+    session.commit()
+    return removed

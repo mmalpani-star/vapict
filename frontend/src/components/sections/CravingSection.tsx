@@ -1,7 +1,6 @@
 "use client";
 
-import type { ComposedCravingAlert, CravingInsight, NotificationSettings } from "@/lib/types";
-import AlertPreview, { previewProps } from "../AlertPreview";
+import type { CravingInsight, NotificationSettings } from "@/lib/types";
 import { Eyebrow, fmtHM, useCountdown } from "../ui";
 
 function partOfDay(minute: number): string {
@@ -50,14 +49,12 @@ function Row({ w, anchor }: { w: CravingInsight["windows"][number]; anchor: numb
 export default function CravingSection({
   data,
   settings,
-  alert,
   anchor,
   onStartAlerts,
   onOpenTasks,
 }: {
   data: CravingInsight;
   settings: NotificationSettings;
-  alert: ComposedCravingAlert | null;
   anchor: number;
   onStartAlerts: () => void;
   onOpenTasks: () => void;
@@ -123,18 +120,6 @@ export default function CravingSection({
         </div>
       </div>
 
-      {alert && (
-        <div className="mt-8 border-t border-hair pt-5">
-          <Eyebrow>{alertsOn ? "Your next craving alert will say" : "Your craving alert would say"}</Eyebrow>
-          <div className="mt-3">
-            <AlertPreview {...previewProps(alert)} compact />
-          </div>
-          <button onClick={onOpenTasks} className="mt-3 font-mono text-[11.5px] tracking-[0.1em] text-signal uppercase hover:opacity-80">
-            Edit your to-do list →
-          </button>
-        </div>
-      )}
-
       <div className="mt-8 border-t border-hair pt-5">
         {alertsOn ? (
           <p className="text-[15px] leading-relaxed text-paper/85">
@@ -155,6 +140,9 @@ export default function CravingSection({
             </button>
           </>
         )}
+        <button onClick={onOpenTasks} className="mt-4 font-mono text-[11.5px] tracking-[0.1em] text-signal uppercase hover:opacity-80">
+          Edit your to-do list →
+        </button>
       </div>
     </div>
   );

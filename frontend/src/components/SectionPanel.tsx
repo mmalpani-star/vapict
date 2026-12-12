@@ -52,7 +52,6 @@ export default function SectionPanel({
           <CravingSection
             data={i.craving}
             settings={data.notifications.settings}
-            alert={data.notifications.composed_craving_alert}
             anchor={anchor}
             onStartAlerts={onStartAlerts}
             onOpenTasks={onOpenTasks}

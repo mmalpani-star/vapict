@@ -301,9 +301,6 @@ export default function Home() {
       <TodoPanel
         open={tasksOpen}
         todos={session.todos}
-        alert={session.composedCravingAlert}
-        alertsOn={data.notifications.settings.intervention_enabled}
-        alertsUnlocked={data.notifications.settings.can_start_alerts}
         onAdd={session.createTask}
         onToggle={(id) => session.toggleTaskDone(id)}
         onDelete={session.removeTask}

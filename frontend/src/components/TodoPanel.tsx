@@ -1,8 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { ComposedCravingAlert, NewTodoInput, TodoItem } from "@/lib/types";
-import AlertPreview, { previewProps } from "./AlertPreview";
+import type { NewTodoInput, TodoItem } from "@/lib/types";
 import { Eyebrow, Sheet, SheetHeader, primaryBtn } from "./ui";
 
 const CONSEQUENCES = ["lose sleep tonight", "lose marks", "let my team down", "pay a late fee", "fall behind tomorrow"];
@@ -15,9 +14,6 @@ const DEADLINES = ["5:00 PM", "8:00 PM", "Tonight before midnight", "Tomorrow 9:
 export default function TodoPanel({
   open,
   todos,
-  alert,
-  alertsOn,
-  alertsUnlocked,
   onAdd,
   onToggle,
   onDelete,
@@ -25,9 +21,6 @@ export default function TodoPanel({
 }: {
   open: boolean;
   todos: TodoItem[];
-  alert: ComposedCravingAlert | null;
-  alertsOn: boolean;
-  alertsUnlocked: boolean;
   onAdd: (t: NewTodoInput) => Promise<boolean>;
   onToggle: (id: number) => Promise<boolean>;
   onDelete: (id: number) => Promise<boolean>;
@@ -63,26 +56,6 @@ export default function TodoPanel({
         <p className="text-[15px] leading-relaxed text-paper/80">
           During your craving times, Vapict tells you not to vape, points you at your most urgent task, and reminds you what you lose if you miss it.
         </p>
-
-        {/* live preview */}
-        {alert && (
-          <div>
-            <div className="mb-2 flex items-center justify-between gap-3">
-              <Eyebrow>Your next craving alert</Eyebrow>
-              <span className={`font-mono text-[10.5px] tracking-[0.1em] uppercase ${alert.is_overusing ? "text-signal" : "text-[#18e08f]"}`}>
-                {alert.is_overusing ? "● going too fast" : "● on pace"}
-              </span>
-            </div>
-            <AlertPreview {...previewProps(alert)} />
-            {!alertsOn && (
-              <p className="mt-2 text-[13px] text-mute">
-                {alertsUnlocked
-                  ? "Preview only: craving alerts are off. Turn them on from the bell at the top."
-                  : "Preview only: craving alerts unlock once Vapict has learned your craving times."}
-              </p>
-            )}
-          </div>
-        )}
 
         {/* list */}
         <div>
