@@ -8,9 +8,12 @@
  *   After a "No", notifyNow() shows the "Good! Focus on <task>..." praise straight away.
  *   Tapping the notification itself opens the app to enter an exact count.
  *
- * Laptop web: the Notification API while the tab is open (shown when the tab is
- * in the background), and the in-app check-in sheet when it's in front. Missed
- * ones are also surfaced by the server as "due" prompts.
+ * Web (laptop browsers, and the iPhone Home Screen app): Web Push. The server sends
+ * each check-in and craving alert when it comes due, and the service worker
+ * (public/sw.js) shows it as a normal system notification (macOS banner, iPhone
+ * lock screen) even when Vapict is closed. Without push (no permission, unsupported
+ * browser) the open tab shows them itself. Missed ones are also surfaced by the
+ * server as "due" prompts.
  *
  * Check-ins (learning switch) and craving alerts (intervention switch) are just
  * two kinds in the same server-planned list. sync() diffs by stable id, so
@@ -19,9 +22,12 @@
  * UI code only sees NotificationIntent values, never plugin objects.
  */
 import type { ScheduledNotification } from "@/lib/types";
+import { apiClient } from "@/services/apiClient";
 
 export type Platform = "ios" | "web";
 export type PermissionState = "granted" | "denied" | "prompt" | "unsupported";
+/** Web Push on this browser: on, off, or iPhone Safari that must be opened from the Home Screen first. */
+export type PushState = "on" | "off" | "needs_home_screen" | "unsupported";
 
 export type NotificationIntent =
   | { type: "log"; puffs: number; estimated: boolean; periodStart?: string; periodEnd?: string }
@@ -50,6 +56,7 @@ class NativeNotificationBridge {
   private initialised = false;
   private lastSignature = "";
   private webTimers = new Map<number, { timer: number; at: string }>();
+  private pushUser: string | null = null; // profile this browser's push subscription belongs to
 
   // ---- platform -----------------------------------------------------------
   platform(): Platform {
@@ -70,7 +77,10 @@ class NativeNotificationBridge {
     this.buffered.splice(0).forEach(onIntent);
     if (this.initialised) return;
     this.initialised = true;
-    if (!this.isNative()) return;
+    if (!this.isNative()) {
+      this.listenToServiceWorker();
+      return;
+    }
 
     const { LocalNotifications } = await import("@capacitor/local-notifications");
     await LocalNotifications.registerActionTypes({
@@ -115,6 +125,78 @@ class NativeNotificationBridge {
           ? { type: "craving_alert", title: extra.title ?? "Craving time: don't vape", body: extra.body ?? "", todoId: extra.next_todo_id ?? null }
           : { type: "open_checkin", kind: extra.kind, ...period };
     }
+  }
+
+  // ---- web push -------------------------------------------------------------
+  private listenToServiceWorker() {
+    if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
+    type Msg = { type?: string; action?: string; data?: Extra & { category?: string } };
+    const handle = (m: Msg) => {
+      if (m?.type !== "vapict-notification" || !m.data) return;
+      this.emit(this.toIntent(m.action ?? "tap", m.data, m.data.category === "CRAVING_ALERT"));
+    };
+    navigator.serviceWorker.addEventListener("message", (e) => handle(e.data as Msg));
+    // opened from a notification while Vapict was closed: the worker passes it in the URL
+    const url = new URL(window.location.href);
+    const raw = url.searchParams.get("n");
+    if (raw) {
+      url.searchParams.delete("n");
+      window.history.replaceState(null, "", url.toString());
+      try {
+        handle(JSON.parse(raw) as Msg);
+      } catch {
+        /* ignore a malformed link */
+      }
+    }
+  }
+
+  pushState(): PushState {
+    if (this.isNative() || typeof window === "undefined") return "unsupported";
+    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+    const standalone =
+      (navigator as unknown as { standalone?: boolean }).standalone === true || window.matchMedia?.("(display-mode: standalone)").matches;
+    if (ios && !standalone) return "needs_home_screen";
+    if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) return "unsupported";
+    return this.pushUser ? "on" : "off";
+  }
+
+  /**
+   * Subscribe this browser to Web Push for `userId` (needs notification permission).
+   * Safe to call repeatedly: it re-registers the same subscription, and moves it to a
+   * new profile after logging in.
+   */
+  async enablePush(userId: string): Promise<boolean> {
+    if (this.isNative() || typeof window === "undefined") return false;
+    if (!("serviceWorker" in navigator) || !("PushManager" in window) || Notification.permission !== "granted") return false;
+    try {
+      const cfg = await apiClient.pushConfig();
+      if (!cfg.enabled || !cfg.public_key) return false;
+      const reg = await navigator.serviceWorker.register("/sw.js");
+      await navigator.serviceWorker.ready;
+      let sub = await reg.pushManager.getSubscription();
+      if (sub && !sameKey(sub, cfg.public_key)) {
+        await sub.unsubscribe();
+        sub = null;
+      }
+      sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(cfg.public_key) });
+      await apiClient.pushSubscribe(userId, sub.toJSON());
+      this.pushUser = userId;
+      return true;
+    } catch {
+      this.pushUser = null;
+      return false;
+    }
+  }
+
+  /** Stop push on this browser (logging out). */
+  async disablePush(): Promise<void> {
+    this.pushUser = null;
+    if (this.isNative() || typeof window === "undefined" || !("serviceWorker" in navigator)) return;
+    const reg = await navigator.serviceWorker.getRegistration();
+    const sub = await reg?.pushManager.getSubscription();
+    if (!sub) return;
+    await apiClient.pushUnsubscribe(sub.endpoint).catch(() => undefined);
+    await sub.unsubscribe().catch(() => undefined);
   }
 
   private emit(intent: NotificationIntent) {
@@ -199,6 +281,10 @@ class NativeNotificationBridge {
       period_end: end.toISOString(),
     };
     if (!this.isNative()) {
+      if (this.pushUser) {
+        await apiClient.pushTest(this.pushUser);
+        return;
+      }
       window.setTimeout(() => this.fireWeb(test), 5000);
       return;
     }
@@ -251,6 +337,7 @@ class NativeNotificationBridge {
         ? { type: "craving_alert", title: n.title, body: n.body, todoId: n.next_todo_id ?? null }
         : { type: "open_checkin", kind: n.kind, periodStart: n.period_start ?? undefined, periodEnd: n.period_end ?? undefined };
     const visible = typeof document !== "undefined" && document.visibilityState === "visible";
+    if (this.pushUser && !visible) return; // the server's push shows it as a system notification
     if ("Notification" in window && Notification.permission === "granted" && !visible) {
       const note = new Notification(n.title, { body: n.body, tag: String(n.id) });
       note.onclick = () => {
@@ -267,6 +354,22 @@ class NativeNotificationBridge {
     this.webTimers.forEach((t) => window.clearTimeout(t.timer));
     this.webTimers.clear();
   }
+}
+
+function b64ToBytes(b64url: string): Uint8Array<ArrayBuffer> {
+  const b64 = (b64url + "=".repeat((4 - (b64url.length % 4)) % 4)).replace(/-/g, "+").replace(/_/g, "/");
+  const bin = atob(b64);
+  const out = new Uint8Array(new ArrayBuffer(bin.length));
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function sameKey(sub: PushSubscription, publicKey: string): boolean {
+  const key = sub.options.applicationServerKey;
+  if (!key) return true;
+  const a = new Uint8Array(key);
+  const b = b64ToBytes(publicKey);
+  return a.length === b.length && a.every((v, i) => v === b[i]);
 }
 
 const TEST_ID = 999_999;

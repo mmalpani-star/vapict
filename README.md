@@ -100,6 +100,16 @@ Or run `make ios`, which builds with whatever `NEXT_PUBLIC_API_URL` is set in yo
   * iOS keeps at most 64 pending local notifications, so the backend plans a rolling 48-hour window of at most 60. The app re-syncs that window every time it opens or refreshes. The sync only cancels notifications that left the plan and only adds new ones, so switching check-ins on or off never disturbs the craving alerts (and the other way round).
 * **Layout:** built for 375–430 px wide phones, with safe-area padding for the notch and home bar. Inputs are 16 px so iOS doesn't zoom in when you tap them.
 
+## Notifications on the web (laptop and iPhone Home Screen)
+
+Vapict sends check-ins and craving alerts as **Web Push**, so they show up as normal system notifications (a macOS banner in the top-right corner, an iPhone lock-screen notification) even when Vapict is closed.
+
+* **Laptop:** open the site in Chrome, Edge, Firefox or Safari and tap **Allow notifications** (bell menu or onboarding). On macOS, the browser itself also needs permission: System Settings → Notifications → your browser → Allow.
+* **iPhone (iOS 16.4+):** in Safari, tap Share → **Add to Home Screen**, open Vapict from the Home Screen, log in, then tap **Allow notifications** in the bell menu. iPhones only allow web notifications for Home Screen apps.
+* **How it's sent:** `public/sw.js` (the service worker) shows each push, with **No / Yes, a little** buttons on check-ins and **Task done ✓** on craving alerts (button support depends on the browser; iPhone shows none, and a tap opens the app). The server keeps one subscription per browser in `push_subscriptions`. Every few minutes `POST /api/push/tick` (called by `.github/workflows/push-tick.yml`) sends each device what came due: the craving alert while you're inside a craving time (once per window), and the latest check-in. Each subscription remembers what it was sent, so ticks never repeat a notification.
+* **Keys:** set `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` on the API project (P-256 key pair, base64url). Optional `VAPID_SUBJECT` (defaults to the site URL). Without keys, push is off and the open tab shows reminders itself.
+* **Test profile:** with `ADMIN_KEY` set on the API, `POST /api/admin/test-profile` (header `X-Admin-Key`, body `username`, `password`, optional `timezone`, `starts_in_minutes`, `days`) creates a login with a few days of answers. The model learns a craving time that starts around `starts_in_minutes` from now, and craving alerts are switched on, so you can test notifications straight away.
+
 ## Architecture
 
 ```
@@ -153,6 +163,11 @@ frontend/src/
 | POST | `/api/auth/register` | `user_id`, `username`, `password`: save this profile to an account; returns a token |
 | POST | `/api/auth/login` | `username`, `password`: returns the profile id and a token |
 | GET | `/api/auth/me` · POST `/api/auth/logout` | Who this token belongs to · end this device's session |
+| GET | `/api/push/config` | Whether Web Push is on, and the VAPID public key |
+| POST | `/api/push/subscribe` · `/api/push/unsubscribe` | Register this browser for notifications on a profile · remove it |
+| POST | `/api/push/test` | Push the craving alert as it reads now to every device on the profile |
+| GET/POST | `/api/push/tick` | Send whatever came due (called every few minutes; safe to repeat) |
+| POST | `/api/admin/test-profile` | Seed a ready-to-test login (needs `ADMIN_KEY`) |
 
 Every user-scoped route accepts `Authorization: Bearer <token>`; it is required once the profile has an account.
 | GET | `/api/news/{user_id}` | Health news ranked for the user's habits |
@@ -177,7 +192,7 @@ Interactive docs: http://localhost:8000/docs
 
 ## Tests
 
-`make test` runs the backend suite (27 tests) against a fake clock:
+`make test` runs the backend suite (31 tests) against a fake clock:
 * presets;
 * validation and idempotent check-ins;
 * gap filling;
@@ -192,7 +207,8 @@ Interactive docs: http://localhost:8000/docs
 * the news feed;
 * to-dos: starter tasks only for new profiles, ordering, ownership, and the exact craving-alert wording for each case (too fast / on pace, missing deadline or consequence, no tasks), including alerts being replaced when a task is completed;
 * the "Good! Focus on …" praise after a "No", and successful days counted per user;
-* accounts: saving keeps existing data, logging in elsewhere returns the same profile, saved profiles reject missing or foreign tokens, logout ends the session.
+* accounts: saving keeps existing data, logging in elsewhere returns the same profile, saved profiles reject missing or foreign tokens, logout ends the session;
+* Web Push: a seeded test profile learns a craving time that includes now, the alert is pushed once (not again on the next tick), expired subscriptions are dropped, and a browser that logs into another profile moves to it.
 
 `cd frontend && npm run typecheck && npm run build` checks the app.
 
@@ -209,5 +225,5 @@ On Vercel, SQLite lives in `/tmp` and is wiped when an instance recycles. For re
 
 * Puff counts are self-reported, and the range buttons record estimates (3 for "1–5", 8 for "6+"). Capacity calibration and gap filling keep the totals sensible, but they are estimates.
 * The lung figure is a modelled population-level estimate from synthetic data calibrated to published ranges. It is not a diagnosis.
-* Web reminders only fire while the tab is open. Use the native app for real lock-screen notifications.
+* Web Push timing depends on the scheduler: GitHub runs the 5-minute job late at busy times, so a notification can arrive several minutes after its time (craving alerts are still only sent while the craving time lasts). On iPhone, web notifications need the Home Screen app.
 * Free help quitting in the US: **1-800-QUIT-NOW**.

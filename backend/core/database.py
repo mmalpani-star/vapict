@@ -10,6 +10,7 @@ cohort_stats           reference population for the lung model and the percentil
 news_articles          curated studies + live RSS items for the NewsCurator
 accounts               optional username + password for a profile (scrypt hash)
 auth_sessions          signed-in devices (SHA-256 of the bearer token)
+push_subscriptions     Web Push endpoints (laptop browser, iPhone Home Screen app) per profile
 """
 from __future__ import annotations
 
@@ -160,6 +161,19 @@ class AuthSession(Base):
     last_used_at = Column(DateTime, nullable=False, default=utcnow)
 
     __table_args__ = (Index("ix_auth_sessions_user", "user_id"),)
+
+
+class PushSubscription(Base):
+    """One browser/phone that receives Web Push for a profile."""
+
+    __tablename__ = "push_subscriptions"
+
+    endpoint = Column(String(1000), primary_key=True)
+    user_id = Column(String(64), ForeignKey("users.id"), nullable=False, index=True)
+    p256dh = Column(String(200), nullable=False)
+    auth = Column(String(100), nullable=False)
+    created_at = Column(DateTime, nullable=False, default=utcnow)
+    sent_json = Column(Text, nullable=False, default="[]")  # keys of notifications already handled
 
 
 class CohortStat(Base):

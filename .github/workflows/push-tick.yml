@@ -1,0 +1,14 @@
+# Sends due check-ins and craving alerts as Web Push. GitHub runs scheduled jobs
+# roughly every 5 minutes (sometimes later); the API only sends what's due and
+# never repeats one, so extra or late runs are harmless.
+name: push-tick
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: curl -fsS -X POST https://vadict-api.vercel.app/api/push/tick

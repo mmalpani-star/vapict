@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { NotificationState, ScheduleInput, TimeWindow } from "@/lib/types";
-import type { PermissionState } from "@/services/nativeNotifications";
+import type { PermissionState, PushState } from "@/services/nativeNotifications";
 import { hhmmLabel, when } from "@/lib/format";
 import { Choice, Eyebrow, Sheet, SheetHeader, ghostBtn, primaryBtn } from "./ui";
 
@@ -60,6 +60,7 @@ export default function ScheduleControlPanel({
   open,
   state,
   permission,
+  push,
   isNative,
   onSave,
   onLearning,
@@ -71,6 +72,7 @@ export default function ScheduleControlPanel({
   open: boolean;
   state: NotificationState;
   permission: PermissionState;
+  push: PushState;
   isNative: boolean;
   onSave: (input: ScheduleInput) => Promise<boolean>;
   onLearning: (on: boolean) => Promise<boolean>;
@@ -133,8 +135,20 @@ export default function ScheduleControlPanel({
       <div className="space-y-7 px-6 pt-2 pb-6">
         <p className="text-[15px] leading-relaxed text-paper/80">Two separate switches. Use either one, or both at once.</p>
 
+        {/* iPhone Safari: Web Push only works in the Home Screen app */}
+        {push === "needs_home_screen" && (
+          <div className="border border-signal/60 bg-signal/10 p-4">
+            <p className="text-[14px] text-paper">To get notifications on your lock screen:</p>
+            <ol className="mt-2 list-decimal space-y-1 pl-5 text-[14px] text-paper/85">
+              <li>Tap the Share button in Safari, then “Add to Home Screen”.</li>
+              <li>Open Vapict from your Home Screen and log in.</li>
+              <li>Open this bell menu there and tap “Allow notifications”.</li>
+            </ol>
+          </div>
+        )}
+
         {/* permission */}
-        {permission !== "granted" && (
+        {permission !== "granted" && push !== "needs_home_screen" && (
           <div className="border border-signal/60 bg-signal/10 p-4">
             {permission === "denied" ? (
               <p className="text-[14px] text-paper">
@@ -259,10 +273,14 @@ export default function ScheduleControlPanel({
           <button onClick={onTest} className="mt-4 font-mono text-[12px] tracking-[0.08em] text-mute uppercase hover:text-paper">
             Send me a test notification →
           </button>
-          {!isNative && (
+          {!isNative && push === "on" && (
             <p className="mt-3 text-[12.5px] text-dim">
-              On the web, Vapict can only remind you while this tab is open ({hhmmLabel(s.wake_time)}–{hhmmLabel(s.sleep_time)}). Use the iPhone app for reminders
-              when it&apos;s closed.
+              Notifications are on for this device. They arrive even when Vapict is closed ({hhmmLabel(s.wake_time)}–{hhmmLabel(s.sleep_time)}).
+            </p>
+          )}
+          {!isNative && push !== "on" && push !== "needs_home_screen" && (
+            <p className="mt-3 text-[12.5px] text-dim">
+              Right now Vapict can only remind you while this tab is open. Allow notifications to get them when it&apos;s closed.
             </p>
           )}
         </div>

@@ -413,3 +413,46 @@ class AuthOut(Frozen):
     user_id: str
     username: str
     token: Optional[str] = Field(None, description="Bearer token; returned only on register and login")
+
+
+# ---- Web Push ---------------------------------------------------------------------
+class PushKeys(BaseModel):
+    p256dh: str = Field(min_length=10, max_length=200)
+    auth: str = Field(min_length=4, max_length=100)
+
+
+class PushSubscribeRequest(BaseModel):
+    user_id: str = UserId
+    endpoint: str = Field(min_length=10, max_length=1000)
+    keys: PushKeys
+
+
+class PushUnsubscribeRequest(BaseModel):
+    endpoint: str = Field(min_length=10, max_length=1000)
+
+
+class PushUserRequest(BaseModel):
+    user_id: str = UserId
+
+
+class PushConfig(Frozen):
+    enabled: bool
+    public_key: Optional[str] = None
+
+
+class PushResult(Frozen):
+    devices: int
+
+
+class SeedProfileRequest(BaseModel):
+    username: str = Field(min_length=3, max_length=32)
+    password: str = Field(min_length=8, max_length=200)
+    timezone: str = Field("America/Los_Angeles", max_length=64)
+    starts_in_minutes: int = Field(5, ge=-60, le=180, description="Where the learned craving time should begin")
+    days: int = Field(5, ge=3, le=14)
+
+
+class SeedProfileOut(Frozen):
+    user_id: str
+    username: str
+    craving_times: list[str]

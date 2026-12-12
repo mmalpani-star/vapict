@@ -103,6 +103,19 @@ class NotificationPolicyService:
             composed_craving_alert=self._preview(user, craving_windows, alert_context, now),
         )
 
+    def fired(
+        self,
+        user_id: str,
+        craving_windows: Sequence[CravingWindowSpec],
+        since: datetime,
+        alert_context: Optional[AlertContext] = None,
+    ) -> list[ScheduledNotification]:
+        """Notifications whose time came between `since` and now (for server-sent Web Push)."""
+        user, settings = self._load(user_id)
+        now = self._now()
+        triggers = self._triggers(user, settings, craving_windows, since, now + timedelta(seconds=1))
+        return [self._notification(t, user, alert_context, t.at) for t in triggers]
+
     def update(self, req: ScheduleRequest, craving_windows: Sequence[CravingWindowSpec]) -> NotificationSettingsOut:
         user, settings = self._load(req.user_id)
         if req.wake_time or req.sleep_time:

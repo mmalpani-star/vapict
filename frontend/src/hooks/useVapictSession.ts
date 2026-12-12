@@ -8,7 +8,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, apiClient } from "@/services/apiClient";
 import { deviceTimezone, localStore, newId } from "@/services/localStore";
-import { notificationBridge, type NotificationIntent, type PermissionState, type Platform } from "@/services/nativeNotifications";
+import {
+  notificationBridge,
+  type NotificationIntent,
+  type PermissionState,
+  type Platform,
+  type PushState,
+} from "@/services/nativeNotifications";
 import type { CheckinInput, Dashboard, NewTodoInput, Preset, ScheduleInput, StartVapeInput } from "@/lib/types";
 
 /** "login": this profile is saved to an account and this device's login is missing or expired. */
@@ -29,6 +35,9 @@ export function useVapictSession() {
   const [offline, setOffline] = useState(false);
   const [permission, setPermission] = useState<PermissionState>("prompt");
   const [platform, setPlatform] = useState<Platform>("web");
+  /** Web Push on this browser (system notifications even when Vapict is closed). */
+  const [push, setPush] = useState<PushState>("unsupported");
+  const pushFor = useRef<string | null>(null);
   const [intent, setIntent] = useState<UiIntent | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   /** "Good! Focus on <task>..." after a "No" answer. */
@@ -125,6 +134,7 @@ export function useVapictSession() {
     userId.current = localStore.ensureUserId();
     setAccount(localStore.token() ? localStore.username() : null);
     setPlatform(notificationBridge.platform());
+    setPush(notificationBridge.pushState());
     notificationBridge.init(onIntent).catch(() => undefined);
     notificationBridge.permission().then(setPermission).catch(() => undefined);
     apiClient.presets().then(setPresets).catch(() => undefined);
@@ -140,6 +150,14 @@ export function useVapictSession() {
       window.removeEventListener("online", refresh);
     };
   }, [refresh, onIntent]);
+
+  // Keep this browser subscribed to Web Push for the profile it's showing.
+  useEffect(() => {
+    if (status !== "ready" || permission !== "granted" || notificationBridge.isNative()) return;
+    if (pushFor.current === userId.current) return;
+    pushFor.current = userId.current;
+    notificationBridge.enablePush(userId.current).then(() => setPush(notificationBridge.pushState()));
+  }, [status, permission, dashboard]);
 
   // ---- actions ----
   const startNewVape = useCallback(
@@ -312,6 +330,9 @@ export function useVapictSession() {
 
   /** Log out: your data stays in your account; this device starts a fresh, empty profile. */
   const logOut = useCallback(async () => {
+    await notificationBridge.disablePush().catch(() => undefined);
+    pushFor.current = null;
+    setPush(notificationBridge.pushState());
     await apiClient.logout().catch(() => undefined);
     await notificationBridge.cancelAll().catch(() => undefined);
     localStore.setLogin(null, null);
@@ -326,11 +347,25 @@ export function useVapictSession() {
   const requestNotificationPermission = useCallback(async () => {
     const p = await notificationBridge.requestPermission();
     setPermission(p);
+    if (p === "granted" && !notificationBridge.isNative() && dashboard) {
+      pushFor.current = userId.current;
+      await notificationBridge.enablePush(userId.current);
+      setPush(notificationBridge.pushState());
+    }
     if (p === "granted" && dashboard) notificationBridge.sync(dashboard.notifications.upcoming).catch(() => undefined);
     return p;
   }, [dashboard]);
 
   const sendTestNotification = useCallback(async () => {
+    if (notificationBridge.pushState() === "on") {
+      try {
+        await notificationBridge.sendTest();
+        say("Test sent to every device you turned notifications on for.");
+      } catch (e) {
+        setError((e as Error).message);
+      }
+      return;
+    }
     await notificationBridge.sendTest();
     say(notificationBridge.isNative() ? "Test notification in 5 seconds. Lock your phone to see the buttons." : "Test check-in in 5 seconds.");
   }, [say]);
@@ -343,6 +378,7 @@ export function useVapictSession() {
     offline,
     permission,
     platform,
+    push,
     intent,
     toast,
     praise,

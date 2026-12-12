@@ -314,6 +314,7 @@ export default function Home() {
         open={bellOpen}
         state={data.notifications}
         permission={session.permission}
+        push={session.push}
         isNative={session.platform !== "web"}
         onSave={session.updateNotificationSchedule}
         onLearning={session.setLearningEnabled}

@@ -25,3 +25,11 @@ def _database_url() -> str:
 
 
 DATABASE_URL = _database_url()
+
+# Web Push (VAPID). Without keys the push routes report "not configured" and nothing is sent.
+VAPID_PUBLIC_KEY = os.environ.get("VAPID_PUBLIC_KEY", "").strip()
+VAPID_PRIVATE_KEY = os.environ.get("VAPID_PRIVATE_KEY", "").strip()
+VAPID_SUBJECT = os.environ.get("VAPID_SUBJECT", "https://vapict-app.vercel.app").strip()
+
+# Enables POST /api/admin/test-profile (seeds a ready-to-test profile). Unset = route disabled.
+ADMIN_KEY = os.environ.get("ADMIN_KEY", "").strip()
