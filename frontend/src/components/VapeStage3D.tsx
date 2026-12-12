@@ -1,12 +1,12 @@
 "use client";
 
 /**
- * Interactive 3D hero. Loads /models/vape.glb, auto-orients and normalises it,
- * then binds it to live ML/BLE state:
- *   • puff / binge  -> recoil spring, mouthpiece glow ring + light, vapor wisps
- *   • battery %     -> LED panel + rim light: emerald > 50, amber 20–50, pulsing crimson < 20
- *   • craving window active -> stronger, breathing glow
- *   • focus key     -> damped camera lerp to a per-module preset
+ * Interactive 3D vape. Loads /models/vape.glb, auto-orients and normalises it,
+ * then reflects the user's taper state:
+ *   • remainingPct    -> display panel + rim light: emerald > 50, amber 20–50, pulsing crimson < 20
+ *   • burnPaceStatus  -> "overusing" adds a hurried crimson pulse at the mouthpiece
+ *   • puff            -> recoil spring, glow ring, vapor wisps when puffs are logged
+ *   • focus key       -> eased camera orbit to the part of the vape whose section is open
  */
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { ContactShadows, Environment, Html, Lightformer, OrbitControls, useGLTF } from "@react-three/drei";
@@ -25,9 +25,12 @@ export interface PuffSignal {
   binge: boolean;
 }
 
+export type BurnPaceStatus = "on_pace" | "overusing";
+
 export interface StageProps {
-  batteryPct: number;
-  cravingActive: boolean;
+  remainingPct: number;
+  burnPaceStatus: BurnPaceStatus;
+  cravingActive?: boolean;
   focus: FocusKey;
   puff: PuffSignal | null;
   onReady?: () => void;
@@ -238,8 +241,9 @@ const Vapor = forwardRef<VaporHandle>(function Vapor(_, ref) {
 // Device: model + glow ring + LED + recoil
 // --------------------------------------------------------------------------- //
 function Device({
-  batteryPct,
-  cravingActive,
+  remainingPct,
+  burnPaceStatus,
+  cravingActive = false,
   puff,
   onRig,
   focus,
@@ -256,6 +260,7 @@ function Device({
   const vapor = useRef<VaporHandle>(null);
   const fx = useRef({ ang: 0, vel: 0, roll: 0, rollVel: 0, glow: 0 });
   const led = useMemo(() => new THREE.Color(), []);
+  const ringColor = useMemo(() => new THREE.Color(), []);
   const ringGeoms = useMemo(() => {
     const rx = rig.mouthSize.x / 2 + 0.03;
     const rz = rig.mouthSize.z / 2 + 0.03;
@@ -294,33 +299,42 @@ function Device({
     f.glow *= Math.exp(-d * 1.8);
 
     if (group.current) {
-      group.current.position.y = Math.sin(t * 1.05) * 0.05; // idle levitation
+      group.current.position.y = Math.sin(t * 1.05) * 0.05; // idle float
       group.current.rotation.set(f.ang * 0.18 + Math.sin(t * 0.6) * 0.015, Math.sin(t * 0.3) * 0.08, f.roll * 0.1);
     }
 
-    // LED / rim light: emerald > 50, amber 20–50, pulsing crimson < 20
-    led.set(ledHex(batteryPct));
-    const critical = batteryPct < 20;
-    const breathe = cravingActive ? 0.75 + 0.25 * Math.sin(t * 2.4) : 1;
+    // LED / rim light by how much is left; crimson pulses when nearly empty.
+    led.set(ledHex(remainingPct));
+    const critical = remainingPct < 20;
+    const overusing = burnPaceStatus === "overusing";
+    const crave = cravingActive ? 0.75 + 0.25 * Math.sin(t * 2.4) : 1;
     const pulse = critical ? 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(t * 6)) : 1;
+    const ledLevel = (cravingActive ? 1.3 : 0.6) * pulse * crave;
     if (panelMaterial) {
       panelMaterial.emissive.copy(led);
-      panelMaterial.emissiveIntensity = (cravingActive ? 1.3 : 0.6) * pulse * breathe;
+      panelMaterial.emissiveIntensity = ledLevel;
     }
     if (rimLight.current) {
       rimLight.current.color.copy(led);
-      rimLight.current.intensity = (cravingActive ? 9 : 5) * pulse * breathe;
+      rimLight.current.intensity = (cravingActive ? 9 : 5) * pulse * crave;
     }
 
-    // mouthpiece glow ring: idle glints during a craving window, flares on puffs
-    const base = cravingActive ? 0.22 + 0.12 * Math.sin(t * 2.4) : 0.0;
-    const g = Math.min(1.4, base + f.glow);
+    // Mouthpiece ring: a hurried pulse when burning too fast, flares on puffs.
+    const hurry = overusing ? 0.18 + 0.18 * Math.max(0, Math.sin(t * 4.2)) : 0;
+    const crav = cravingActive ? 0.22 + 0.12 * Math.sin(t * 2.4) : 0;
+    const g = Math.min(1.4, Math.max(hurry, crav) + f.glow);
+    ringColor.copy(SIGNAL);
     for (const r of [ring.current, ring2.current]) {
       if (!r) continue;
-      (r.material as THREE.MeshBasicMaterial).opacity = g * (r === ring.current ? 0.9 : 0.28);
+      const m = r.material as THREE.MeshBasicMaterial;
+      m.opacity = g * (r === ring.current ? 0.9 : 0.28);
+      m.color.copy(ringColor);
     }
     if (ring2.current) ring2.current.scale.set(1 + f.glow * 0.06, 1, 1 + f.glow * 0.12);
-    if (mouthLight.current) mouthLight.current.intensity = g * 7;
+    if (mouthLight.current) {
+      mouthLight.current.intensity = g * 7;
+      mouthLight.current.color.copy(ringColor);
+    }
   });
 
   const ringY = rig.mouth.y - rig.mouthSize.y * 0.8; // seated at the base of the mouthpiece
@@ -534,7 +548,7 @@ function ReadySignal({ onReady }: { onReady?: () => void }) {
   return null;
 }
 
-export default function VapeStage3D({ batteryPct, cravingActive, focus, puff, onReady, onSelect, showLabels, viewShift = 0 }: StageProps) {
+export default function VapeStage3D({ onReady, focus, viewShift = 0, ...device }: StageProps) {
   const [rig, setRig] = useState<Rig | null>(null);
   const onRig = useCallback((r: Rig) => setRig((cur) => (cur === r ? cur : r)), []);
   return (
@@ -547,15 +561,7 @@ export default function VapeStage3D({ batteryPct, cravingActive, focus, puff, on
         </Suspense>
       </Fallback>
       <Suspense fallback={null}>
-        <Device
-          batteryPct={batteryPct}
-          cravingActive={cravingActive}
-          puff={puff}
-          focus={focus}
-          onSelect={onSelect}
-          showLabels={showLabels}
-          onRig={onRig}
-        />
+        <Device {...device} focus={focus} onRig={onRig} />
         <ReadySignal onReady={onReady} />
       </Suspense>
       <OrbitControls makeDefault enablePan={false} enableDamping dampingFactor={0.08} minDistance={1.4} maxDistance={11} rotateSpeed={0.7} zoomSpeed={0.6} />

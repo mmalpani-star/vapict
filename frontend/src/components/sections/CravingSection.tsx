@@ -1,6 +1,7 @@
 "use client";
 
-import type { RelapseCard } from "@/lib/types";
+import type { ComposedCravingAlert, CravingInsight, NotificationSettings } from "@/lib/types";
+import AlertPreview, { previewProps } from "../AlertPreview";
 import { Eyebrow, fmtHM, useCountdown } from "../ui";
 
 function partOfDay(minute: number): string {
@@ -23,63 +24,91 @@ function segments(start: number, end: number): [number, number][] {
   return end > start ? [[s, e - s]] : [[s, 100 - s], [0, e]];
 }
 
-export default function CravingSection({ data, anchor }: { data: RelapseCard; anchor: number }) {
-  const [a, b] = data.windows;
-  const aStart = useCountdown(a.seconds_to_start, anchor);
-  const aEnd = useCountdown(a.seconds_to_end, anchor);
-  const bStart = useCountdown(b.seconds_to_start, anchor);
-  const bEnd = useCountdown(b.seconds_to_end, anchor);
-  const rows = [
-    { w: a, toStart: aStart, toEnd: aEnd },
-    { w: b, toStart: bStart, toEnd: bEnd },
-  ].map((r) => ({ ...r, now: r.w.status === "active" || r.toStart === 0 }));
-  const active = rows.find((r) => r.now);
-  const next = rows.reduce((m, r) => (r.toStart < m.toStart ? r : m));
+function Row({ w, anchor }: { w: CravingInsight["windows"][number]; anchor: number }) {
+  const toStart = useCountdown(w.seconds_to_start, anchor);
+  const now = w.status === "active" || toStart === 0;
+  return (
+    <li className={`border p-4 ${now ? "border-signal bg-signal/10" : "border-hair"}`}>
+      <div className="flex items-baseline justify-between gap-3">
+        <p className="font-mono text-[12px] tracking-[0.1em] text-mute uppercase">{partOfDay(w.start_minute)}</p>
+        <p className={`font-mono text-[12px] ${now ? "text-signal" : "text-mute"}`}>{now ? "● now" : `in ${fmtHM(toStart)}`}</p>
+      </div>
+      <p className="mt-1 text-[22px] font-medium tracking-tight text-paper tabular-nums">
+        {w.start_label} – {w.end_label}
+      </p>
+      <p className="mt-1 text-[14.5px] text-paper/75">You vape {howMuchMore(w.lift)} at this time.</p>
+      {w.seen_days > 0 && (
+        <p className="mt-0.5 text-[13px] text-mute">
+          Happened on {w.hit_days} of the {w.seen_days} days Vapict checked.
+        </p>
+      )}
+    </li>
+  );
+}
+
+/** 02 Craving times: learned from your check-ins; once ready, unlocks craving alerts. */
+export default function CravingSection({
+  data,
+  settings,
+  alert,
+  anchor,
+  onStartAlerts,
+  onOpenTasks,
+}: {
+  data: CravingInsight;
+  settings: NotificationSettings;
+  alert: ComposedCravingAlert | null;
+  anchor: number;
+  onStartAlerts: () => void;
+  onOpenTasks: () => void;
+}) {
+  if (!data.ready) {
+    const pct = Math.round(data.progress * 100);
+    return (
+      <div>
+        <Eyebrow>Learning your craving times</Eyebrow>
+        <p className="mt-1 font-mono text-[60px] leading-none font-medium tracking-[-0.03em] tabular-nums">{pct}%</p>
+        <div className="mt-4 h-3 bg-hair">
+          <div className="h-full bg-signal transition-[width] duration-700" style={{ width: `${Math.max(2, pct)}%` }} />
+        </div>
+        <p className="mt-5 text-[17px] leading-relaxed text-paper">{data.message}</p>
+        <p className="mt-3 text-[15px] leading-relaxed text-paper/75">
+          Every “Did you puff?” answer trains a model on your own habits only. Vapict needs at least 3 days of answers, then it only
+          shows a craving time if it repeats on most days, so the alerts land when you really crave.
+        </p>
+        {data.checkins_used > 0 && (
+          <p className="mt-3 text-[13.5px] text-mute">
+            So far: {data.checkins_used} answer{data.checkins_used === 1 ? "" : "s"} over {data.days_used} day{data.days_used === 1 ? "" : "s"}.
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  const rows = data.windows;
+  const alertsOn = settings.intervention_enabled;
 
   return (
     <div>
-      {/* Headline: what's happening right now */}
-      {active ? (
-        <div className="border-l-2 border-signal pl-4">
-          <p className="text-[13px] font-semibold tracking-[0.12em] text-signal uppercase">
-            <span className="blink">●</span> Craving time right now
-          </p>
-          <p className="mt-1 text-[19px] leading-snug text-paper">
-            This is one of your heaviest times. It ends in <span className="font-mono tabular-nums">{fmtHM(active.toEnd)}</span>.
-          </p>
-        </div>
-      ) : (
-        <div>
-          <Eyebrow>Next craving time starts in</Eyebrow>
-          <p className="mt-1 font-mono text-[60px] leading-none font-medium tracking-[-0.03em] tabular-nums">{fmtHM(next.toStart)}</p>
-          <p className="mt-2 text-[17px] text-paper">at {next.w.start_label}</p>
-        </div>
-      )}
-
-      {/* The two times, in words */}
-      <Eyebrow className="mt-8">Your two craving times every day</Eyebrow>
+      <Eyebrow>Your {rows.length === 1 ? "hardest time" : `${rows.length} hardest times`} every day</Eyebrow>
+      <p className="mt-1 text-[13.5px] text-mute">
+        Learned from your {data.checkins_used} answers over {data.days_used} days. It keeps updating as you answer.
+      </p>
       <ul className="mt-3 space-y-3">
-        {rows.map((r) => (
-          <li key={r.w.label} className={`border p-4 ${r.now ? "border-signal bg-signal/10" : "border-hair"}`}>
-            <p className="font-mono text-[12px] tracking-[0.1em] text-mute uppercase">{partOfDay(r.w.start_minute)}</p>
-            <p className="mt-1 text-[22px] font-medium tracking-tight text-paper tabular-nums">
-              {r.w.start_label} – {r.w.end_label}
-            </p>
-            <p className="mt-1 text-[14.5px] text-paper/75">You vape {howMuchMore(r.w.lift)} at this time.</p>
-          </li>
+        {rows.map((w) => (
+          <Row key={w.label} w={w} anchor={anchor} />
         ))}
       </ul>
 
-      {/* Simple day bar */}
       <div className="mt-8">
         <Eyebrow>Your day</Eyebrow>
         <div className="relative mt-6 h-9 bg-white/[0.05]">
           {[25, 50, 75].map((x) => (
             <span key={x} className="absolute top-0 bottom-0 w-px bg-ink" style={{ left: `${x}%` }} />
           ))}
-          {rows.flatMap((r) =>
-            segments(r.w.start_minute, r.w.end_minute).map(([l, w], j) => (
-              <span key={`${r.w.label}${j}`} className="absolute top-0 bottom-0 bg-signal" style={{ left: `${l}%`, width: `${w}%` }} />
+          {rows.flatMap((w) =>
+            segments(w.start_minute, w.end_minute).map(([l, wd], j) => (
+              <span key={`${w.label}${j}`} className="absolute top-0 bottom-0 bg-signal" style={{ left: `${l}%`, width: `${wd}%` }} />
             )),
           )}
           <span className="absolute -top-5 -bottom-1 w-[2px] bg-paper" style={{ left: `${(data.now_minute / 1440) * 100}%` }}>
@@ -92,14 +121,41 @@ export default function CravingSection({ data, anchor }: { data: RelapseCard; an
           <span>Afternoon</span>
           <span>Evening</span>
         </div>
-        <p className="mt-3 flex items-center gap-2 text-[12.5px] text-dim">
-          <span className="inline-block h-2.5 w-4 bg-signal" /> = when you vape the most
-        </p>
       </div>
 
-      <p className="mt-7 border-t border-hair pt-4 text-[15px] leading-relaxed text-paper/85">
-        <span className="text-signal">Tip:</span> plan something to keep your hands busy just before {next.w.start_label}: a walk, a drink of water, or chewing gum.
-      </p>
+      {alert && (
+        <div className="mt-8 border-t border-hair pt-5">
+          <Eyebrow>{alertsOn ? "Your next craving alert will say" : "Your craving alert would say"}</Eyebrow>
+          <div className="mt-3">
+            <AlertPreview {...previewProps(alert)} compact />
+          </div>
+          <button onClick={onOpenTasks} className="mt-3 font-mono text-[11.5px] tracking-[0.1em] text-signal uppercase hover:opacity-80">
+            Edit your to-do list →
+          </button>
+        </div>
+      )}
+
+      <div className="mt-8 border-t border-hair pt-5">
+        {alertsOn ? (
+          <p className="text-[15px] leading-relaxed text-paper/85">
+            <span className="text-[#18e08f]">● Craving alerts are on.</span> As each of these times starts, you&apos;ll get a “Don&apos;t vape”
+            alert that points you at your most urgent task.
+          </p>
+        ) : (
+          <>
+            <p className="text-[15px] leading-relaxed text-paper/85">
+              Vapict has learned your habits. Turn on craving alerts to get a “Don&apos;t vape” alert as each of these times starts. Your
+              “Did you puff?” check-ins keep running too, so it keeps learning.
+            </p>
+            <button
+              onClick={onStartAlerts}
+              className="mt-4 w-full bg-signal px-4 py-3 font-mono text-[12px] font-semibold tracking-[0.12em] text-ink uppercase transition-opacity hover:opacity-85"
+            >
+              Turn on craving alerts
+            </button>
+          </>
+        )}
+      </div>
     </div>
   );
 }

@@ -1,222 +1,213 @@
 # Vapict
 
-**An AI companion for smart vapes.** Vapict pairs with a vape over Bluetooth Low Energy and reads the telemetry from every puff. Behind the scenes, ML models turn that data into four plain-English sections, each opened by tapping a labelled part of a 3D vape. A separate news page links the user's habits to health research.
+**Quit vaping gradually by making every vape last longer.** If one disposable lasts you 4 days today, Vapict helps the next one last 7, then 10, until a single vape lasts 14 days or more. There's no hardware to buy. A few times a day your phone asks **"Did you puff?"** and you answer with one tap from the lock screen: **No**, **Yes (1–5)** or **Yes (6+)**.
 
-> Built for **Arbiter Hacks V1 · General Track**. It is 100% software: a realistic BLE GATT simulator stands in for the hardware, and a Web Bluetooth bridge is ready for a real device.
+It runs in two places: **in a laptop browser** (Next.js) and **as a native iPhone app** (Capacitor). Both use the same code and talk to the same FastAPI backend.
 
-| Section (on-screen) | Question it answers | Engine |
+| On the 3D vape | What it tells you | Engine |
 |---|---|---|
-| **01 Lung health** (mouthpiece) | *"What is this doing to me?"* e.g. `−12.7% Lung Efficiency — Driven by 187 puffs/day (2.2x typical) + 2.2 yrs of daily use at 5% nicotine salt` | `LungImpactModel`: gradient-boosted regressor + per-user ablation attributions |
-| **02 Craving times** (right side) | *"When am I most likely to slip?"* e.g. `2:45 PM – 4:30 PM` and `10:30 PM – 12:30 AM`, with live countdowns | `RelapseWindowDetector`: recency-weighted von Mises circular KDE |
-| **03 You vs. others** (left side) | *"How do I compare?"* e.g. `Top 10.1% of heaviest users · Cut 3 puffs/day to leave the top 10%` | `CohortPercentileRanker`: ECDF over a 10,000-user reference cohort |
-| **04 Battery & pod** (front display) | *"When does my battery or pod die?"* e.g. `~17h 52m · Battery dies Today 10:15 PM` | `DepletionForecaster`: Poisson GBM hourly puff rollout × personalised drain regression |
-| **Health news** (`/news`, NEWS ↗ button) | *"What does the science say about my habit?"* Today's pick plus every study, sorted by how well it matches the user | `NewsCurator`: TF-IDF habit-profile matcher over curated studies + live RSS |
+| **01 Vape life** (front display) | Puffs left, when it will run out at your pace, today vs. your daily limit, the 4 → 14 day ladder | `TaperService` + `DepletionForecaster` |
+| **02 Craving times** (right side) | Your two hardest times of day, learned from your check-ins, which unlock craving alerts | `RelapseWindowDetector` (circular KDE) |
+| **03 Lung health** (mouthpiece) | Estimated lung-function loss and which habit drives it | `LungImpactModel` (gradient boosting) |
+| **04 You vs. others** (left side) | Daily puffs compared to 10,000 vapers | `CohortPercentileRanker` (ECDF) |
+| **News** (top left) | Health studies picked for your habits | `NewsCurator` (TF-IDF) |
+
+Live: **https://vapict-app.vercel.app**
+
+---
+
+## How it works: two switches
+
+Notifications are controlled by **two independent on/off switches** in the bell menu. You can use either one, both together, or neither (paused).
+
+**Habit check-ins · "Did you puff?"** (`learning_enabled`, on by default). You choose when Vapict asks: every 1–4 hours while you're awake, or at set times (e.g. 2–3 PM, 8–9 PM).
+* Each answer covers a time period and is taken off your vape's remaining puffs.
+* Answers also update your burn rate, your projected run-out date and the craving-time model.
+* Tapping the notification itself opens the app so you can type an exact count.
+* Missed check-ins show up in the app as "Did you puff?" prompts for up to 24 hours.
+
+**Craving times are learned per person.** The model trains only on your own answers:
+* It needs at least 3 days and 8 answers before it shows anything.
+* The smoothing width is picked for you by leave-one-day-out validation: each day is predicted from your other days and scored against what you actually reported.
+* A craving time is only kept if it repeats: on at least half the days Vapict saw that time, you vaped faster than your own average there. The app shows this as "Happened on 3 of the 3 days Vapict checked".
+
+**Craving alerts · during craving times** (`intervention_enabled`). Once your craving times are learned, this switch unlocks.
+* The alert arrives as each craving time starts.
+* **Turning alerts on does not turn check-ins off.** With both on, the craving model keeps learning as your habits change.
+* With alerts on and check-ins off, a short "Did you vape in your craving time?" check-in follows each window instead, so the model still gets data. With both on, that extra check-in is skipped: the regular check-ins already cover the window, and asking twice would double-count puffs.
+
+**To-do redirect.** Each craving alert tells you not to vape, points you at your own most urgent task and spells out what you lose if you miss it:
+
+> *Don't vape. At this rate your vape runs out in 2 days. Focus on Finish problem set 4, due 8:00 PM, or you'll lose 2 hours of sleep tonight.*
+
+* **Answer "No" to "Did you puff?"** and Vapict praises you and points at the same task: *"Good! Focus on Finish problem set 4, due 8:00 PM, so you don't lose 2 hours of sleep tonight."* On the lock screen this arrives as a notification; in the app it shows as a card.
+* **Every task needs all three parts:** the task, when it's due, and what you lose if you miss it.
+* **The wording:**
+  * When you're on pace, the alert starts with *"Don't vape. You're on track for your 7-day goal."* instead.
+  * Consequences are written as you'd say them ("lose marks"); a leading "I" is dropped so they fit "or you'll …".
+  * With no open tasks, the alert says to get up, drink some water and wait 5 minutes.
+* **Task order:**
+  * Open tasks come first, earliest deadline first.
+  * Deadlines are free text: "8:00 PM", "20:30" and "Tonight before midnight" are understood; anything else sorts after them.
+  * New profiles start with 2 example tasks, so the preview works straight away.
+* **Lock-screen button:** **Task done ✓** completes the task without opening the app.
+* **The text always matches:** the server writes the alert text, and the app shows that exact text in the notification, in the in-app alert, and in the preview (To-do panel and 02 Craving times).
+* **Changes reach your phone straight away:** a notification's id includes its text. So when a task, its deadline, or your pace changes, the app swaps out the old scheduled alert for the new wording.
+
+**Successful days (04 You vs. others).** Each day, Vapict estimates your puffs from your answers and compares them with your daily limit (the puffs a day that make this vape last its goal). The section shows how many days you stayed under it, your streak, and the last 14 days.
+
+### Real puffs vs. the number on the box
+Box ratings ("5000 puffs") are usually optimistic, so Vapict re-estimates capacity in three stages:
+1. **`box`:** the rated number, until there's data.
+2. **`your_estimate`:** on your first vape, after about 8 covered waking hours, capacity becomes `min(rated, max(logged, daily_rate × how long one usually lasts))`.
+3. **`last_vapes`:** once a vape ends empty, later vapes use `rated × median(real ÷ rated)` from your history.
+
+**Gaps between check-ins.** When you don't answer, the missing waking hours are filled with a Bayesian hourly rate. The prior is 85 puffs/day, and it is updated with what you've logged, so a skipped check-in is neither counted as zero nor double-counted.
+
+**Ladder.** Each new vape aims for 3 days longer than the last one that hit its goal (≥90% of the target), capped at 14 days. Pace is **overusing** when your daily rate is more than 5% above `capacity ÷ target days`.
 
 ---
 
 ## Quick start
 
-Requirements: Python 3.11+ and Node 20+. You don't need API keys or hardware.
-
 ```bash
-make setup        # backend venv + pip install, frontend npm install
-make backend      # http://localhost:8000  (first boot seeds data + trains models in about 5 s)
-make frontend     # http://localhost:3000  (in a second terminal)
-make test         # 15 backend tests
+make setup          # python venv + npm install
+make backend        # FastAPI on :8000  (first boot seeds the cohort + trains the lung model, ~5 s)
+make frontend       # Next.js dev server on :3000
+make test           # backend tests
 ```
 
-Without `make`:
+Open http://localhost:3000. You'll get the onboarding sheet: pick your vape, how long one lasts, and how often to be asked. On a laptop, reminders use the browser Notification API: a system notification when the tab is in the background, and the in-app check-in sheet when it's in front. They only fire while the tab is open.
+
+## iPhone app (iOS)
+
+The frontend is a static export (`output: "export"` → `frontend/out/`), which Capacitor copies into the Xcode project in `frontend/ios/`.
 
 ```bash
-cd backend && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-.venv/bin/uvicorn app.main:app --port 8000
-# new terminal
-cd frontend && npm install && npm run dev
+cd frontend
+NEXT_PUBLIC_API_URL=https://your-api.example.com npm run build   # bake in the API URL
+npx cap sync ios                 # copy out/ + the notifications plugin into ios/
+npx cap open ios                 # Xcode → pick an iPhone or simulator → Run
 ```
 
-Set `VAPICT_OFFLINE=1` to skip the live RSS fetch (curated studies are always available). Set `NEXT_PUBLIC_API_URL` if the API is not on `localhost:8000`.
+Or run `make ios`, which builds with whatever `NEXT_PUBLIC_API_URL` is set in your shell. You need the full Xcode app; dependencies come from Swift Package Manager, so CocoaPods isn't needed.
 
-## The interface
-
-The UI is styled like a piece of industrial hardware rather than a SaaS dashboard: matte obsidian `#0A0A0B`, off-white ink `#F4F4F5`, monospace tabular numerals, 1px hairline rules, and one signal accent, international orange `#FF4D2D`.
-
-* **3D stage (full width):** an interactive model of the device (`react-three-fiber` + `drei`: `useGLTF`, `<Environment preset="city">` with an offline studio-light fallback, `<ContactShadows>`, damped orbit and idle levitation). The model is wired to live state:
-  * **Puff / binge:** recoil tilt, an orange glow ring that traces the mouthpiece base, and rising vapor wisps sized by `puff_duration_ms`.
-  * **Battery:** the front display panel and rim light glow emerald above 50%, amber at 20–50%, and pulsing crimson below 20%. The glow breathes harder during an active craving window.
-  * **Labelled parts:** four clickable labels are pinned to the model: **01 Lung health** on the mouthpiece, **02 Craving times** on the right side, **03 You vs. others** on the left side and **04 Battery & pod** on the front display. Tapping one swings the camera to that part and opens only that section. On phones the labels show short names (Lungs, Cravings, Compare, Battery) and the camera pulls back so they stay on screen.
-  * **HUD corners:** battery (with LED colour and "Good / Getting low / Very low"), pod level and nicotine; puffs today; and "Try it" demo buttons (Puff, Binge, +1 hour, +6 hours, Charge, New pod, Reset).
-* **Section panel:** the opened section docks on the right (it sits under the vape on phones), with ✕ to close and tabs to jump between sections. All copy is plain English with no model names or statistics jargon:
-  * *Lung health:* one big number, "your lungs work about 13% less well than someone who doesn't vape", and the top 3 causes as simple sentences.
-  * *Craving times:* a countdown to the next craving time, the two daily windows ("you vape about 2× as much as usual"), and a simple day bar with a "now" marker.
-  * *You vs. others:* "You vape more than 90 out of 100 people who vape", shown as a 10×10 dot grid, plus your puffs a day vs. a typical vaper.
-  * *Battery & pod:* "Your battery will die in 17h 18m, around today at 10:35 PM", with puffs left for battery and pod.
-* **Guide (section by section):** the header button starts a 6-step tour in a single card (Back/Next, clickable progress, ←/→/Esc). Each step opens its section on the vape; the last highlights the Try-it buttons.
-* **Health news (`/news`):** the **NEWS ↗** button at the top left opens a separate page in a new tab: today's pick, "what we looked at in your vaping" (plain labels such as *many puffs in a row* and *vaping late at night*), and every story sorted by match, with an All / Studies / News filter.
-* **Deep links for presenting:** `?section=lungs|cravings|compare|battery` and `?guide=1&step=3` (open the tour at a given step).
-
-3D model: ["Vape BerryCloud Conzept"](https://sketchfab.com/3d-models/vape-berrycloud-conzept-6bd202815aeb49b982e0ae3d89269b4e) by Fabio Rinaldo Roloff, licensed [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/). It ships in `frontend/public/models/vape.glb`.
-
-## 60-second demo script
-
-1. Open the dashboard. The status bar shows the paired **Vapict Pod S1** over a simulated GATT link, with voltage, wattage and puffs today.
-2. Tap **BINGE** on the stage. The device recoils, the mouthpiece ring flares orange, and vapor rises while 10–16 real 18-byte GATT packets are ingested. Lung health, your rank vs. others and the battery countdown all update.
-3. Tap **+6 hours** a few times. The simulated clock advances and the user puffs naturally along their own circadian curve. As the battery drains, the device LED shifts from emerald to amber to pulsing crimson. When you reach a craving time, the HUD shows **Craving time now**.
-4. Tap a label on the vape (e.g. **01 Lung health** on the mouthpiece) to swing the camera there and open that section. Press **Guide** for a step-by-step tour, or **NEWS ↗** for health news in a new tab.
-5. Open **04 Battery & pod**. The forecaster expects the battery to die *inside* tonight's craving window. A naive constant-rate estimate would be about 2 hours late.
-6. **Charge** / **New pod** send status heartbeats. **Reset** regenerates 30 days of history and retrains the models.
-
----
+* **API URL:** inside the app, the page isn't served from your laptop, so the API must be reachable over **HTTPS** (e.g. the deployed Vercel API). To test against a local backend, use a tunnel (`cloudflared`, `ngrok`) and build with that URL.
+* **Notifications** (`ios/App/App/Info.plist`):
+  * Permission is requested at runtime, from onboarding or the bell menu.
+  * `UIBackgroundModes: fetch` lets iOS wake the app to top up the schedule.
+  * Lock-screen actions: `VAPE_CHECKIN` has No / Yes, a little (1–5) / Yes, a lot (6+); `CRAVING_ALERT` has Task done ✓.
+  * iOS keeps at most 64 pending local notifications, so the backend plans a rolling 48-hour window of at most 60. The app re-syncs that window every time it opens or refreshes. The sync only cancels notifications that left the plan and only adds new ones, so switching check-ins on or off never disturbs the craving alerts (and the other way round).
+* **Layout:** built for 375–430 px wide phones, with safe-area padding for the notch and home bar. Inputs are 16 px so iOS doesn't zoom in when you tap them.
 
 ## Architecture
 
 ```
- ┌──────────────┐  18-byte GATT notify   ┌─────────────────────────── FastAPI ───────────────────────────┐
- │ Real device  │──Web Bluetooth (hex)──▶│ POST /api/ble/puff ─┐                                         │
- │ (optional)   │                        │                     ├─▶ decode + CRC-8 ─▶ SQLite ble_packets  │
- └──────────────┘                        │ POST /api/ble/simulate | fast-forward | charge | swap-pod     │
- ┌──────────────┐                        │     (BleSimulator: physics + behaviour model ─▶ encode)       │
- │ Next.js + R3F│◀── GET /api/dashboard ─│                                                               │
- │ 3D vape with │    every 4 s           │  inference.build_dashboard():                                 │
- │ 4 tap-to-open│                        │   features ─▶ LungImpactModel ─▶ RelapseWindowDetector        │
- └──────────────┘                        │            ─▶ DepletionForecaster ─▶ CohortPercentileRanker   │
-                                         │            ─▶ NewsCurator                                     │
-                                         └───────────────────────────────────────────────────────────────┘
+backend/
+  main.py                      FastAPI app: CORS, DomainError → HTTP, routers
+  core/                        config (DATA_DIR / DATABASE_URL), clock + time zones, SQLAlchemy models, bootstrap
+  domain/
+    taper_engine.py            TaperService + DevicePreset: start vape, check-ins, capacity calibration, pace, ladder
+    todo_service.py            TodoService: tasks, deadline ordering, starter tasks
+    craving_alert.py           CravingAlertComposer: pace + next task → craving-alert copy
+    notification_scheduler.py  NotificationPolicyService: independent check-in / craving-alert switches, schedule validation, next 48 h of triggers, due prompts
+    timeline.py                awake segments / interval maths
+  ml/
+    facade.py                  AnalyticsFacade.evaluate(user_id) → immutable Insights
+    depletion_forecaster.py    Poisson HGBR hourly rollout to "empty at"
+    relapse_windows.py         coverage-normalised von Mises KDE → top-2 craving windows
+    lung_impact.py             HGBR + ablation attributions
+    cohort_ranker.py           ECDF over the 10,000-row reference cohort
+    news_curator.py            TF-IDF habit matcher over curated studies + RSS
+  routers/                     thin HTTP layer (device, checkin, schedule, dashboard)
+  schemas.py                   frozen Pydantic request/response models
+
+frontend/src/
+  services/
+    apiClient.ts               every fetch() in the app
+    nativeNotifications.ts     NativeNotificationBridge: the only code that touches @capacitor/*
+    localStore.ts              profile id, login token + offline outbox for check-ins
+  hooks/useVapictSession.ts    state + actions: startNewVape, logPeriodCheckin, updateNotificationSchedule, setLearningEnabled, setInterventionEnabled
+  components/                  presentational: VapeStage3D, VapeOnboardingModal, CheckinDrawer, ScheduleControlPanel,
+                               GuideDrawer, TodoPanel, CravingAlertSheet, SectionPanel + sections/, AppHeader, TaperHud
 ```
 
-```
-vapict/
-├── backend/
-│   ├── app/
-│   │   ├── main.py              FastAPI app, CORS, lifespan bootstrap (seed + train if stale), live RSS thread
-│   │   ├── database.py          SQLAlchemy: users, ble_packets, cohort_stats, news_articles
-│   │   ├── schemas.py           Pydantic: BLE packets, simulator requests, 5 typed dashboard cards
-│   │   ├── ble_simulator.py     GATT codec · Li-ion/e-liquid physics · circadian behaviour model
-│   │   ├── ml/
-│   │   │   ├── features.py      shared feature code (circular KDE, hourly lag features) to avoid train/serve skew
-│   │   │   ├── generate_data.py 10k cohort + dose-response labels + 30-day user history
-│   │   │   ├── train.py         trains + saves both GBMs, writes metrics.json
-│   │   │   ├── inference.py     the 4 engines + dashboard assembly
-│   │   │   └── news_curator.py  curated studies, RSS fetch, TF-IDF habit matcher
-│   │   └── routers/             dashboard.py, ble.py
-│   └── tests/test_ml_and_api.py
-└── frontend/src/
-    ├── app/news/page.tsx        health news page (opens in a new tab)
-    ├── app/page.tsx             3D stage + docked section panel, polling, puff signals, Web Bluetooth
-    ├── components/              VapeStage3D (R3F scene + labelled hotspots), StageHud, SectionPanel, GuideTour,
-    │                            BleStatusHeader, sections/{Lung,Craving,Compare,Battery}Section
-    └── lib/                     api.ts, ble.ts (Web Bluetooth), focus.ts (sections, camera keys, guide copy), led.ts, types.ts
-public/models/vape.glb           CC BY 3D model
-```
-
-## BLE GATT profile
-
-| | UUID |
-|---|---|
-| Vapict service | `7a9c0001-4f1b-4c8e-9a3d-5e2b7f6c1d01` |
-| Telemetry characteristic (notify) | `7a9c0002-4f1b-4c8e-9a3d-5e2b7f6c1d01` |
-| Control characteristic (write) | `7a9c0003-4f1b-4c8e-9a3d-5e2b7f6c1d01` |
-
-Each telemetry notification is **18 bytes, little-endian**, so it fits the default 23-byte ATT MTU without negotiation:
-
-| Offset | Type | Field |
-|---|---|---|
-| 0 | u8 | protocol version (1) |
-| 1 | u8 | flags: bit0 heartbeat · bit1 simulated · bit2 binge |
-| 2 | u16 | sequence number |
-| 4 | u32 | unix timestamp (s) |
-| 8 | u16 | `puff_duration_ms` |
-| 10 | u16 | `coil_wattage` × 10 |
-| 12 | u16 | `battery_voltage_mv` |
-| 14 | u16 | `e_liquid_remaining_pct` × 100 |
-| 16 | u8 | `nicotine_strength_pct` × 10 |
-| 17 | u8 | CRC-8 (poly 0x07) over bytes 0–16 |
-
-Every packet goes through `encode → CRC → decode` before storage, whatever its source (simulator, REST or Web Bluetooth). Corrupt frames are rejected with `422`. `GET /api/ble/gatt` returns this profile as JSON.
-
----
-
-## The models
-
-### 1 · LungImpactModel
-* **Data:** 10,000 synthetic adult vapers. The marginals are set to published ranges for adult e-cigarette users (PATH Study / NHANES, puff-topography studies): lognormal daily puffs (median ≈ 85), draws of about 3 s, a 72/28 split between pods and open systems, and the matching wattage and nicotine-salt distributions.
-* **Label:** a saturating dose-response curve in *aerosol-volume-years* (puffs × draw length × √power × tenure), with a nicotine factor and a penalty for draws over 3.2 s, plus Gaussian noise.
-* **Model:** `HistGradientBoostingRegressor` on `daily_puffs, avg_puff_duration_ms, coil_wattage, nicotine_strength_pct, tenure_days`.
-* **Explanation:** single-feature *ablation* per user: re-predict with each habit set to the cohort median. The two largest drops become the one-line reason, and the attribution bar shows each habit's share.
-
-| Metric (20% hold-out, n=2,000) | Value |
-|---|---|
-| RMSE | **0.79 pts** (mean-predictor baseline 5.33) |
-| MAE | 0.62 pts |
-| R² | **0.978** |
-| 5-fold CV RMSE | 0.81 ± 0.02 |
-| Calibration slope / intercept | **1.007** / −0.03 |
-
-Decile reliability: predicted vs. actual means agree within 0.2 pts across all ten deciles (`backend/data/models/metrics.json`).
-
-### 2 · RelapseWindowDetector
-* Von Mises (circular) kernel density over puff time-of-day, bandwidth 30 min. Because it is circular, windows that cross midnight (e.g. 10:30 PM – 12:30 AM) are handled correctly.
-* Puffs are weighted by recency (half-life 7 days) and by session length, so binge clusters count more than isolated puffs.
-* Peak-finding: take the global maximum and expand while density stays above half the peak's height over the median, keeping each window between 45 min and 2.5 h. Then mask that window plus a 90-minute guard band and take the second peak. Times are rounded to 15 minutes.
-* Each window reports its *lift* (× the user's average rate), typical puffs in the window, and whether it is active or upcoming with a live countdown.
-
-### 3 · DepletionForecaster
-Most run-out estimates divide what's left by the current puff rate. Vapict predicts the *shape* of the next hours instead:
-1. **Hourly puff model:** Poisson-loss `HistGradientBoostingRegressor` on hour-of-day (sin/cos), weekend flag, lags 1/2/3/24 h, the same-hour 7-day mean, and the **relapse-window density** from detector 2. It is rolled out recursively for up to 120 h.
-2. **Personalised drain regression:** least squares through the origin on consecutive packets, Δbattery% ~ β·(W·s) and Δliquid% ~ β·(W·s). It learns this device's drain from voltage and pod readings, and recovers the simulator's physics within 2%.
-3. **Energy per puff by hour:** draws during craving windows are longer, so they drain faster.
-
-| Metric (last 5 days held out, 121 h) | RMSE (puffs/hour) |
-|---|---|
-| **Vapict Poisson GBM** | **6.91** |
-| Same-hour 7-day mean | 7.17 |
-| Constant rate | 8.42 |
-| Seasonal naive (lag-24 h) | 9.88 |
-
-Predicted total puffs over the test window: 984 vs. 964 actual (+2%). The margin over the same-hour 7-day mean is small. Most of the gain over a naive estimate comes from modelling time of day, which is why the card shows the naive constant-rate estimate next to the forecast.
-
-### 4 · CohortPercentileRanker
-An exact empirical CDF over the 10,000 cohort rows in SQLite. The user's *recency-weighted* daily puffs are ½ × last 24 h + ½ × 7-day average, so the card reacts to today's behaviour live but stays anchored to the week. The card also reports how many puffs/day separate the user from the top-10% line.
-
-### 5 · NewsCurator
-* **Corpus:** 14 curated, real peer-reviewed studies and public-health reports. Examples: NEJM *Hidden Formaldehyde in E-Cigarette Aerosols*, EHP *Metal Concentrations … Metallic Coils*, AJPM *Association of E-Cigarette Use With Respiratory Disease Among Adults*, CDC MMWR on EVALI, and Sleep Med Rev on nicotine and sleep. Links resolve via PubMed search on the exact title. On boot, live Google News RSS items for vaping-health queries are added when they pass a cautionary-keyword filter.
-* **Habit profile:** telemetry is mapped to weighted signals: late-night share, long-draw share, coil wattage, nicotine strength, heavy use, binge sessions in the last 24 h, and tenure. The weighted keyword expansion is scored against the corpus by TF-IDF cosine similarity.
-* **One per day:** near-ties are rotated by a hash of the date. The card names the habit the chosen article matched best (e.g. *"Picked for your late-night vaping pattern"*).
-
----
+* **Optional accounts, same data everywhere.** Each install starts with an anonymous id in local storage. **Save progress** (person icon, top right) attaches a username + password to that same profile, so nothing is lost; **Log in** on any other laptop or phone loads it. Passwords are hashed with scrypt; the bearer token is kept on the device and only its SHA-256 is stored. Once a profile has an account, every request for it needs that account's token, so the id alone is no longer enough. Logging out leaves the data in the account and gives the device a fresh, empty profile.
+* **Idempotent check-ins.** Every check-in carries a `client_ref`, so a check-in sent twice (a notification action, then an offline retry) is stored once.
+* **Offline answers.** Answers given while offline wait in an outbox and are sent on the next refresh.
+* **Server-planned notifications.** The server plans the notifications and the bridge mirrors them exactly into the OS: it cancels what's pending, then schedules with `allowWhileIdle`. Notification ids are stable hashes, so re-syncing is safe.
 
 ## API
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/dashboard/{user_id}` | All 5 cards + BLE status (typed `Dashboard` schema) |
-| POST | `/api/ble/puff` | Ingest one packet, as `raw_hex` (GATT frame) or decoded fields |
-| POST | `/api/ble/simulate` | `{"mode": "single" \| "binge"}`: stream simulated puffs |
-| POST | `/api/ble/fast-forward` | `{"hours": 1–72}`: advance the user's clock with natural puffs |
-| POST | `/api/ble/charge`, `/api/ble/swap-pod` | Status heartbeats |
-| POST | `/api/ble/reset` | Re-seed 30 days of history and retrain |
-| GET | `/api/news/{user_id}` | Today's pick + full evidence library ranked for the user's habit profile |
-| GET | `/api/ble/gatt` | GATT profile JSON |
-| GET | `/api/metrics` | Training metrics (`metrics.json`) |
+| GET | `/api/device/presets` | 15000 / 9000 / 5000-puff disposables and a 350-puff pod (or `custom`) |
+| POST | `/api/device/start` | Start a vape: preset or custom puffs, how long one lasts today, optional goal; closes the previous vape |
+| POST | `/api/checkin` | `did_you_puff`, `puffs_taken`, optional `period_start/end`, `estimated`, `source`, `client_ref`; a "no" returns a praise `message` |
+| POST | `/api/schedule` | `learning_enabled`, `intervention_enabled` (independent; alerts need learned craving windows), `interval` or `windows` mode, wake/sleep times |
+| GET | `/api/dashboard/{user_id}` | Taper status, notification state (settings, upcoming, due, `composed_craving_alert`), insights, `todos` |
+| GET | `/api/todos/{user_id}` | Tasks, open first, earliest deadline first |
+| POST | `/api/todos` | `user_id`, `title`, `deadline`, `consequence` (all required) |
+| PATCH | `/api/todos/{todo_id}/toggle` | `user_id`, optional `completed` (omit to flip) |
+| DELETE | `/api/todos/{todo_id}?user_id=…` | Delete a task |
+| POST | `/api/auth/register` | `user_id`, `username`, `password`: save this profile to an account; returns a token |
+| POST | `/api/auth/login` | `username`, `password`: returns the profile id and a token |
+| GET | `/api/auth/me` · POST `/api/auth/logout` | Who this token belongs to · end this device's session |
+
+Every user-scoped route accepts `Authorization: Bearer <token>`; it is required once the profile has an account.
+| GET | `/api/news/{user_id}` | Health news ranked for the user's habits |
 
 Interactive docs: http://localhost:8000/docs
 
+## The models
+
+* **RelapseWindowDetector:**
+  * Check-in periods are sampled every 5 minutes.
+  * Puff density (recency-weighted, half-life 7 days) is divided by *observed* density. The result is a puffs-per-hour rate by time of day, not a map of when you happen to answer.
+  * Windows must be at least 15% above your average rate.
+  * It needs at least 6 check-ins across 2 days, including 3 with puffs.
+  * Because the kernel is circular, windows that cross midnight work.
+* **DepletionForecaster:**
+  * Once there are ≥24 observed hours over ≥2 days, a Poisson `HistGradientBoostingRegressor` learns your hourly rate.
+  * Before that, it uses your average rate shaped by waking hours.
+  * Either way it rolls out hour by hour until the vape is empty, up to 60 days.
+* **LungImpactModel:** `HistGradientBoostingRegressor` on daily puffs, nicotine % and years vaping, trained on a 10,000-row synthetic cohort. On the hold-out set, RMSE is 0.73 points (vs 4.01 for a mean predictor) and R² is 0.967. Per-user ablation shows which habit matters most.
+* **CohortPercentileRanker:** exact ECDF of daily puffs over the cohort.
+* **NewsCurator:** check-in habits are mapped to signals (late night, binge check-ins, heavy use, burning through vapes, nicotine, tenure), which are matched by TF-IDF to curated studies plus live RSS.
+
 ## Tests
 
-`make test` runs 15 tests covering: GATT round-trip and CRC rejection, the OCV curve, per-puff drain, dose-response monotonicity, the circular KDE across midnight, recovery of two planted craving windows, ECDF correctness, the bounds of all 5 cards, models beating their baselines, a binge raising puffs/lung impact and draining the battery, raw-hex ingestion and bad-CRC rejection, news feed ranking, fast-forward and charge, and a 404 for an unknown user.
+`make test` runs the backend suite (27 tests) against a fake clock:
+* presets;
+* validation and idempotent check-ins;
+* gap filling;
+* first-vape capacity calibration;
+* overusing pace;
+* craving windows (per-user validated, recurring on most days) unlocking alerts at the start of each window, running alongside check-ins, with slip check-ins only when check-ins are off;
+* blocked transitions;
+* window validation, and switching check-ins off and back on;
+* due prompts;
+* the ladder and `last_vapes` capacity across two vapes;
+* lung and cohort monotonicity;
+* the news feed;
+* to-dos: starter tasks only for new profiles, ordering, ownership, and the exact craving-alert wording for each case (too fast / on pace, missing deadline or consequence, no tasks), including alerts being replaced when a task is completed;
+* the "Good! Focus on …" praise after a "No", and successful days counted per user;
+* accounts: saving keeps existing data, logging in elsewhere returns the same profile, saved profiles reject missing or foreign tokens, logout ends the session.
+
+`cd frontend && npm run typecheck && npm run build` checks the app.
+
+## Deployment
+
+| Vercel project | Root | What |
+|---|---|---|
+| `vapict` | `frontend/` | Static export; `NEXT_PUBLIC_API_URL` points at the API |
+| `vadict-api` | `backend/` | FastAPI as a Python function (`backend/index.py`) |
+
+On Vercel, SQLite lives in `/tmp` and is wiped when an instance recycles. For real users, set **`DATABASE_URL`** on the API project to a Postgres database (Neon, Supabase, Vercel Postgres); `postgres://` URLs are accepted. Tables are created on first start; a Postgres advisory lock stops two cold starts from seeding the reference data twice. Locally, data is stored in `backend/data/vapict_v3.db`.
 
 ## Honest limitations
 
-* All training data is **synthetic**. It is calibrated to published population ranges, but it is not patient data. The lung figure is a *modelled population-level estimate*, not a spirometry reading or a diagnosis, and the UI says so on the card and in the footer.
-* The demo user's 30-day history is generated from the same behaviour model the simulator uses. Web Bluetooth pairing needs Chrome or Edge on a device that speaks the Vapict GATT profile above.
+* Puff counts are self-reported, and the range buttons record estimates (3 for "1–5", 8 for "6+"). Capacity calibration and gap filling keep the totals sensible, but they are estimates.
+* The lung figure is a modelled population-level estimate from synthetic data calibrated to published ranges. It is not a diagnosis.
+* Web reminders only fire while the tab is open. Use the native app for real lock-screen notifications.
 * Free help quitting in the US: **1-800-QUIT-NOW**.
-
-## Deployment (Vercel)
-
-Live at **https://vapict-app.vercel.app** (also https://vadict.vercel.app). Two Vercel projects are linked to this repo and redeploy on every push to `main`:
-
-| Project | Root | What |
-|---|---|---|
-| `vapict` | `frontend/` | Next.js site; `NEXT_PUBLIC_API_URL` points at the API project |
-| `vadict-api` | `backend/` | FastAPI as a Python function (`backend/index.py`); demo DB + models live in `/tmp` and are seeded/trained on a cold start (a few seconds) |
-
-Because the API is serverless, demo state is per instance and resets when an instance is recycled.

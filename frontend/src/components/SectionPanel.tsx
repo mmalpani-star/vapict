@@ -2,10 +2,10 @@
 
 import type { Dashboard } from "@/lib/types";
 import { SECTIONS, sectionMeta, type SectionKey } from "@/lib/focus";
-import LungSection from "./sections/LungSection";
+import VapeLifeSection from "./sections/VapeLifeSection";
 import CravingSection from "./sections/CravingSection";
+import LungSection from "./sections/LungSection";
 import CompareSection from "./sections/CompareSection";
-import BatterySection from "./sections/BatterySection";
 
 /** Shows exactly one section, opened by tapping its label on the vape. */
 export default function SectionPanel({
@@ -15,6 +15,9 @@ export default function SectionPanel({
   anchor,
   onSelect,
   onClose,
+  onStartNew,
+  onStartAlerts,
+  onOpenTasks,
 }: {
   section: SectionKey;
   data: Dashboard;
@@ -22,8 +25,12 @@ export default function SectionPanel({
   anchor: number;
   onSelect: (k: SectionKey) => void;
   onClose: () => void;
+  onStartNew: () => void;
+  onStartAlerts: () => void;
+  onOpenTasks: () => void;
 }) {
   const meta = sectionMeta(section);
+  const i = data.insights;
   return (
     <div className="flex h-full flex-col">
       <header className="flex items-start justify-between gap-4 border-b border-hair px-6 pt-6 pb-5 sm:px-8">
@@ -40,10 +47,19 @@ export default function SectionPanel({
       </header>
 
       <div key={`${section}-body`} className="tick-in rail-scroll flex-1 overflow-y-auto px-6 py-7 sm:px-8">
-        {section === "lung" && <LungSection data={data.lung} prev={prev?.lung} />}
-        {section === "relapse" && <CravingSection data={data.relapse} anchor={anchor} />}
-        {section === "cohort" && <CompareSection data={data.percentile} />}
-        {section === "runout" && <BatterySection data={data.depletion} anchor={anchor} />}
+        {section === "runout" && <VapeLifeSection taper={data.taper} forecast={i.forecast} onStartNew={onStartNew} />}
+        {section === "relapse" && (
+          <CravingSection
+            data={i.craving}
+            settings={data.notifications.settings}
+            alert={data.notifications.composed_craving_alert}
+            anchor={anchor}
+            onStartAlerts={onStartAlerts}
+            onOpenTasks={onOpenTasks}
+          />
+        )}
+        {section === "lung" && <LungSection data={i.lung} prev={prev?.insights.lung} />}
+        {section === "cohort" && <CompareSection data={i.cohort} taper={data.taper} />}
       </div>
 
       {/* quick switcher, mirrors the labels on the vape */}

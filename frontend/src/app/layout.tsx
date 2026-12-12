@@ -2,13 +2,14 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Vapict — know what your vape is doing to you",
-  description: "AI-powered BLE vape telemetry companion: lung impact, craving windows, run-out forecast, cohort rank and daily evidence.",
+  title: "Vapict · make every vape last longer",
+  description: "Quit vaping gradually: make each vape last longer, from 4 days to 14+, with one-tap check-ins and craving alerts.",
 };
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
+  viewportFit: "cover",
   themeColor: "#08080a",
 };
 

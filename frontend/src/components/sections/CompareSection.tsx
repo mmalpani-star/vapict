@@ -1,10 +1,12 @@
 "use client";
 
-import type { PercentileCard } from "@/lib/types";
+import type { CohortInsight, DayResult, TaperStatus } from "@/lib/types";
 import { Eyebrow, useFlash } from "../ui";
 
-/** 100 people: filled = vape less than you, orange = you, hollow = vape more. */
-export default function CompareSection({ data }: { data: PercentileCard }) {
+const weekday = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { weekday: "short" });
+
+/** Your successful days (under the daily limit), then you vs. 100 people who vape. */
+export default function CompareSection({ data, taper }: { data: CohortInsight; taper: TaperStatus }) {
   const less = Math.min(99, Math.max(0, Math.round(data.percentile)));
   const flash = useFlash(less);
   const heavy = less >= 50;
@@ -12,6 +14,8 @@ export default function CompareSection({ data }: { data: PercentileCard }) {
 
   return (
     <div>
+      <SuccessDays taper={taper} />
+      <div className="mt-9 border-t border-hair pt-7">
       <p className={`text-[26px] leading-tight font-medium tracking-[-0.01em] text-paper ${flash}`}>
         {heavy ? (
           <>
@@ -73,6 +77,65 @@ export default function CompareSection({ data }: { data: PercentileCard }) {
           </>
         )}
       </p>
+      </div>
+    </div>
+  );
+}
+
+/** Days you stayed under your daily limit, worked out from your own answers. */
+function SuccessDays({ taper }: { taper: TaperStatus }) {
+  const { successful_days: ok, tracked_days: n, streak, days } = taper;
+  const shown = days.slice(-14);
+  return (
+    <div>
+      <p className="text-[26px] leading-tight font-medium tracking-[-0.01em] text-paper">
+        {n === 0 ? (
+          "Your first full day is still in progress."
+        ) : (
+          <>
+            You stayed under your limit on <span className="font-mono text-[#18e08f] tabular-nums">{ok}</span> of {n} day{n === 1 ? "" : "s"}.
+          </>
+        )}
+      </p>
+      {streak > 1 && <p className="mt-2 text-[15px] text-[#18e08f]">{streak} days in a row. Keep it going.</p>}
+      {shown.length > 0 && (
+        <div className="mt-5 flex flex-wrap gap-1.5" aria-label="Day by day">
+          {shown.map((d) => (
+            <DayDot key={d.date} d={d} />
+          ))}
+        </div>
+      )}
+      <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1.5 text-[12.5px] text-mute">
+        <span className="flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 bg-[#18e08f]" /> Under your limit
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 bg-signal" /> Over
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 border border-paper/40" /> Today, so far
+        </span>
+      </div>
+      <p className="mt-4 text-[14px] leading-relaxed text-paper/75">
+        Your daily limit is the puffs a day that make this vape last {taper.device.target_days} days
+        ({Math.round(taper.usage.daily_budget)} a day). Days with too few answers aren&apos;t counted.
+      </p>
+    </div>
+  );
+}
+
+function DayDot({ d }: { d: DayResult }) {
+  const cls = d.success === null ? "border border-paper/40 text-paper" : d.success ? "bg-[#18e08f] text-ink" : "bg-signal text-ink";
+  return (
+    <div
+      title={`${d.date}: about ${Math.round(d.puffs)} of ${Math.round(d.limit)} puffs`}
+      className={`grid h-12 w-11 place-items-center font-mono text-[10.5px] leading-tight ${cls}`}
+    >
+      <span className="text-center">
+        {weekday(d.date)}
+        <br />
+        <span className="tabular-nums">{Math.round(d.puffs)}</span>
+      </span>
     </div>
   );
 }

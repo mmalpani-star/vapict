@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { api, API_URL } from "@/lib/api";
+import { API_URL, apiClient } from "@/services/apiClient";
+import { localStore } from "@/services/localStore";
 import type { NewsFeed, RankedArticle } from "@/lib/types";
 
 type Filter = "all" | "curated" | "rss";
@@ -47,7 +48,15 @@ export default function NewsPage() {
 
   useEffect(() => {
     document.title = "Vapict · Health news";
-    api.news().then(setFeed).catch((e) => setError((e as Error).message));
+    const id = localStore.userId();
+    if (!id) {
+      setError("Set up your vape first, then come back for news picked for your habits.");
+      return;
+    }
+    apiClient
+      .news(id)
+      .then(setFeed)
+      .catch((e: Error) => setError(e.message));
   }, []);
 
   const list = useMemo(() => (feed?.articles ?? []).filter((a) => filter === "all" || a.origin === filter), [feed, filter]);
@@ -73,7 +82,8 @@ export default function NewsPage() {
         <p className="grid h-[60vh] place-items-center font-mono text-[12px] text-mute uppercase">
           {error ? (
             <span className="text-center normal-case">
-              <span className="text-signal">● Can&apos;t reach the server</span> · start the backend at {API_URL}
+              <span className="text-signal">● {error}</span>
+              <span className="mt-2 block text-dim">Server: {API_URL}</span>
             </span>
           ) : (
             <span className="blink">Loading news…</span>
@@ -105,7 +115,7 @@ export default function NewsPage() {
           <section className="grid gap-6 border-b border-hair py-8 sm:grid-cols-[12rem_1fr]">
             <div>
               <p className="font-mono text-[11px] tracking-[0.14em] text-mute uppercase">What we looked at in your vaping</p>
-              <p className="mt-2 text-[13px] leading-relaxed text-dim">Based on your last 7 days of vaping. The bigger the bar, the more we show stories about it.</p>
+              <p className="mt-2 text-[13px] leading-relaxed text-dim">Based on your check-ins over the last 7 days. The bigger the bar, the more we show stories about it.</p>
             </div>
             <ul className="space-y-2.5 font-mono text-[12px]">
               {feed.signals.map((s) => (

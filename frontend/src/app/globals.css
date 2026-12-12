@@ -65,3 +65,36 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .tick-in, .blink, .readout-flash { animation: none; }
 }
+
+/* time inputs inside sheets */
+.time-in {
+  border: 1px solid var(--color-hair);
+  background: transparent;
+  color: var(--color-paper);
+  padding: 0.6rem 0.75rem;
+  font-family: var(--font-mono);
+  font-size: 16px; /* 16px+ stops iOS Safari zooming in on focus */
+  color-scheme: dark;
+  outline: none;
+}
+.time-in:focus {
+  border-color: var(--color-signal);
+}
+
+
+/* text inputs inside sheets */
+.field {
+  width: 100%;
+  border: 1px solid var(--color-hair);
+  background: transparent;
+  color: var(--color-paper);
+  padding: 0.7rem 0.8rem;
+  font-size: 16px; /* no iOS focus zoom */
+  outline: none;
+}
+.field::placeholder {
+  color: var(--color-dim);
+}
+.field:focus {
+  border-color: var(--color-signal);
+}
