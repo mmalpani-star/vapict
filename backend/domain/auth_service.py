@@ -69,6 +69,7 @@ class AuthService:
         if user is None:
             user = User(id=user_id, created_at=self._now())
             self._session.add(user)
+            self._session.flush()  # the user row must exist before rows that reference it
             self._session.add(NotificationSettings(user_id=user_id, changed_at=self._now()))
             self._session.flush()
         elif self._session.get(Account, user_id) is not None:
@@ -78,6 +79,7 @@ class AuthService:
         if self._session.query(Account).filter(Account.username == name).first() is not None:
             raise Conflict("That username is taken. Try another.")
         self._session.add(Account(user_id=user_id, username=name, password_hash=hash_password(password), created_at=self._now()))
+        self._session.flush()
         out = self._new_session(user_id, name)
         self._session.commit()
         return out

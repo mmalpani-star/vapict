@@ -255,6 +255,7 @@ class TaperService:
         if user is None:
             user = User(id=req.user_id, created_at=self._now(), timezone=req.timezone or "UTC")
             self._session.add(user)
+            self._session.flush()  # the user row must exist before rows that reference it
             self._session.add(NotificationSettings(user_id=req.user_id, changed_at=self._now()))
         elif req.timezone:
             user.timezone = req.timezone

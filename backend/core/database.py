@@ -14,6 +14,7 @@ auth_sessions          signed-in devices (SHA-256 of the bearer token)
 from __future__ import annotations
 
 from sqlalchemy import (
+    event,
     Boolean,
     Column,
     DateTime,
@@ -40,6 +41,13 @@ engine = create_engine(
     connect_args={"check_same_thread": False} if _sqlite else {},
     pool_pre_ping=not _sqlite,
 )
+if _sqlite:
+    # Enforce foreign keys like Postgres does, so local runs and tests catch ordering bugs.
+    @event.listens_for(engine, "connect")
+    def _fk_on(dbapi_conn, _):
+        dbapi_conn.execute("PRAGMA foreign_keys=ON")
+
+
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 Base = declarative_base()
 
