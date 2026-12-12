@@ -3,6 +3,8 @@
 import type { Dashboard, DuePrompt, NewsCard, TodoItem } from "@/lib/types";
 import { ledHex } from "@/lib/led";
 import { period } from "@/lib/format";
+import type { SectionKey } from "@/lib/focus";
+import RightRail from "./RightRail";
 
 const Label = ({ children }: { children: React.ReactNode }) => (
   <span className="font-mono text-[10px] tracking-[0.14em] text-dim uppercase">
@@ -31,6 +33,8 @@ export default function TaperHud({
   onDue,
   onDoneTask,
   onOpenTasks,
+  anchor,
+  onOpenSection,
 }: {
   data: Dashboard;
   todos: TodoItem[];
@@ -41,6 +45,8 @@ export default function TaperHud({
   onDue: (d: DuePrompt) => void;
   onDoneTask: (id: number) => void;
   onOpenTasks: () => void;
+  anchor: number;
+  onOpenSection: (k: SectionKey) => void;
 }) {
   const { usage, pace, device } = data.taper;
   const led = ledHex(usage.remaining_pct);
@@ -157,9 +163,14 @@ export default function TaperHud({
         </p>
       </div>
 
+      {/* laptop: craving times and days under the limit on the right (hidden while a section panel covers it) */}
+      {!panelOpen && (
+        <RightRail data={data} anchor={anchor} onOpen={onOpenSection} />
+      )}
+
       {/* desktop: news sits in the bottom-left corner, clear of the vape */}
-      {news && (
-        <div className="absolute bottom-6 left-6 hidden w-[360px] lg:block">
+      {news && !panelOpen && (
+        <div className="absolute bottom-6 left-6 hidden w-[360px] xl:block">
           <NewsCardView news={news} isNative={isNative} />
         </div>
       )}
@@ -193,7 +204,7 @@ export default function TaperHud({
           <NewsCardView
             news={news}
             isNative={isNative}
-            className="w-full max-w-[460px] lg:hidden"
+            className="w-full max-w-[460px] xl:hidden"
           />
         )}
         <div className="pointer-events-auto flex w-full max-w-[460px] gap-2">

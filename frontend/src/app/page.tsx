@@ -272,6 +272,8 @@ export default function Home() {
             isNative={session.platform !== "web"}
             onDoneTask={(id) => session.toggleTaskDone(id, true)}
             onOpenTasks={() => setTasksOpen(true)}
+            anchor={anchor}
+            onOpenSection={(k) => openSection(k)}
             panelOpen={!!open && isDesktop}
             showHint={!open && guideStep === null && modelReady}
             onLog={() => session.openCheckin()}
