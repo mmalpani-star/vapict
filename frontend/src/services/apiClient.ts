@@ -97,6 +97,9 @@ export const apiClient = {
   deleteTodo: (userId: string, todoId: number) =>
     request<null>(`/api/todos/${todoId}?user_id=${encodeURIComponent(userId)}`, { method: "DELETE" }),
 
+  cravingFeedback: (userId: string, p: { day: string; start_minute: number; end_minute: number }, accurate: boolean) =>
+    post<null>("/api/craving/feedback", { user_id: userId, ...p, accurate }),
+
   pushConfig: () => request<{ enabled: boolean; public_key: string | null }>("/api/push/config"),
   pushSubscribe: (userId: string, sub: PushSubscriptionJSON) =>
     post<{ devices: number }>("/api/push/subscribe", { user_id: userId, endpoint: sub.endpoint, keys: sub.keys }),

@@ -15,7 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from core.bootstrap import ensure_ready
 from core.clock import utcnow
 from domain.errors import DomainError
-from routers import admin, auth, checkin, dashboard, device, push, schedule, todos
+from routers import admin, auth, checkin, craving, dashboard, device, push, schedule, todos
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
@@ -51,6 +51,7 @@ app.include_router(dashboard.router)
 app.include_router(todos.router)
 app.include_router(auth.router)
 app.include_router(push.router)
+app.include_router(craving.router)
 app.include_router(admin.router)
 
 

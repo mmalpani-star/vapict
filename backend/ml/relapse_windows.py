@@ -12,11 +12,16 @@ Trained on that one user's check-ins only:
 3. A candidate window is kept only if it recurs: on at least half of the days
    Vapict observed that time, the user vaped there faster than their own average.
    One heavy evening is not a habit.
+4. The user's own verdicts count too. After a predicted craving time, Vapict asks
+   "was this a craving time for you?". Each answer is direct evidence for that day
+   and overrides what the check-ins suggested: a window people keep saying "no" to
+   stops recurring and is dropped, one they confirm is kept.
 """
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import datetime, timedelta
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
 from typing import Sequence
 
 import numpy as np
@@ -24,7 +29,17 @@ import numpy as np
 from core.clock import fmt_clock, local_naive, minute_of_day, zone
 from domain.notification_scheduler import CravingWindowSpec
 from ml.timeseries import GRID, GRID_MINUTES, circular_kde, period_samples
-from schemas import CravingInsight, CravingWindowOut
+from schemas import CravingFeedbackPrompt, CravingInsight, CravingWindowOut
+
+
+@dataclass(frozen=True)
+class WindowVerdict:
+    """The user's answer about one predicted craving time on one day."""
+
+    day: date  # local date the window started on
+    start_minute: int
+    end_minute: int
+    accurate: bool
 
 
 class RelapseWindowDetector:
@@ -52,11 +67,17 @@ class RelapseWindowDetector:
         self._windows: list[tuple[int, int, int, float, int, int]] = []
         self._n_checkins = 0
         self._n_days = 0
+        self._verdicts: list[WindowVerdict] = []
+        self._now_local: datetime | None = None
 
     # ---- fitting -------------------------------------------------------------
-    def fit(self, points: Sequence, tz_name: str, now: datetime) -> "RelapseWindowDetector":
+    def fit(
+        self, points: Sequence, tz_name: str, now: datetime, verdicts: Sequence[WindowVerdict] = ()
+    ) -> "RelapseWindowDetector":
         tz = zone(tz_name)
-        self._now_minute = int(minute_of_day(local_naive(now, tz)))
+        self._now_local = local_naive(now, tz)
+        self._now_minute = int(minute_of_day(self._now_local))
+        self._verdicts = [v for v in verdicts if (self._now_local.date() - v.day).days < self._lookback]
         recent = [p for p in points if (now - p.end).days < self._lookback]
         days = {local_naive(p.end, tz).date() for p in recent}
         with_puffs = sum(1 for p in recent if p.puffs > 0)
@@ -83,7 +104,7 @@ class RelapseWindowDetector:
         candidates = self._find_windows(k=3)
         kept = []
         for lo, hi, peak, lift in candidates:
-            hit, seen = self._recurrence(recent, tz, lo * GRID_MINUTES, (hi + 1) * GRID_MINUTES)
+            hit, seen = self._recurrence(recent, tz, lo * GRID_MINUTES, (hi + 1) * GRID_MINUTES, self._verdicts)
             if seen >= self.MIN_SEEN_DAYS and hit / seen >= self.MIN_RECURRENCE:
                 kept.append((lo, hi, peak, lift, hit, seen))
         self._windows = kept[:2]
@@ -135,8 +156,25 @@ class RelapseWindowDetector:
         return total
 
     @staticmethod
-    def _recurrence(points: Sequence, tz, start_min: int, end_min: int) -> tuple[int, int]:
-        """(days vaped faster than average in the window, days the window was observed)."""
+    def _overlaps(v: WindowVerdict, start_min: int, end_min: int) -> bool:
+        """Is this answer about (roughly) the same window? At least half of the shorter one overlaps."""
+        a_len = (end_min - start_min) % 1440 or 1440
+        b_len = (v.end_minute - v.start_minute) % 1440 or 1440
+        shift = (v.start_minute - start_min) % 1440
+        overlap = 0
+        for off in (shift, shift - 1440):  # the answer's window may start before or after this one
+            overlap = max(overlap, min(a_len, off + b_len) - max(0, off))
+        return overlap >= 0.5 * min(a_len, b_len)
+
+    @classmethod
+    def _recurrence(
+        cls, points: Sequence, tz, start_min: int, end_min: int, verdicts: Sequence[WindowVerdict] = ()
+    ) -> tuple[int, int]:
+        """(days the window was a craving time, days the window was observed).
+
+        From check-ins: a day counts as a hit when the user vaped faster than their own
+        average in the window. The user's own answers override the check-ins for that day.
+        """
         length = end_min - start_min
         obs_h: dict = defaultdict(float)
         puffs: dict = defaultdict(float)
@@ -154,9 +192,11 @@ class RelapseWindowDetector:
                     obs_h[key] += (span_min / 60) / n
                     puffs[key] += p.puffs / n
         mean = total_p / total_h if total_h else 0.0
-        seen = [d for d, h in obs_h.items() if h >= 0.5 * length / 60]
-        hit = sum(1 for d in seen if puffs[d] / obs_h[d] > mean)
-        return hit, len(seen)
+        result = {d: puffs[d] / obs_h[d] > mean for d, h in obs_h.items() if h >= 0.5 * length / 60}
+        for v in verdicts:
+            if cls._overlaps(v, start_min, end_min):
+                result[v.day] = v.accurate
+        return sum(result.values()), len(result)
 
     def _find_windows(self, k: int) -> list[tuple[int, int, int, float]]:
         n = len(self._rate)
@@ -200,6 +240,38 @@ class RelapseWindowDetector:
             windows=windows,
             hourly_profile=[round(float(v), 3) for v in hourly],
             now_minute=self._now_minute,
+            feedback_prompt=self._feedback_prompt(),
+            feedback_yes=sum(v.accurate for v in self._verdicts),
+            feedback_total=len(self._verdicts),
+        )
+
+    def _feedback_prompt(self) -> CravingFeedbackPrompt | None:
+        """The latest craving time that has started in the last 24 h and isn't answered yet."""
+        if not self._ready or self._now_local is None:
+            return None
+        now = self._now_local
+        best = None
+        for start, end, *_ in self._rounded():
+            length = (end - start) % 1440 or 1440
+            for back in (0, 1):
+                day = now.date() - timedelta(days=back)
+                began = datetime.combine(day, datetime.min.time()) + timedelta(minutes=start)
+                if began > now or now - began > timedelta(hours=24):
+                    continue
+                if any(v.day == day and self._overlaps(v, start, end) for v in self._verdicts):
+                    continue
+                if best is None or began > best[0]:
+                    best = (began, day, start, end, length)
+        if best is None:
+            return None
+        began, day, start, end, length = best
+        active = now < began + timedelta(minutes=length)
+        return CravingFeedbackPrompt(
+            day=day,
+            start_minute=start,
+            end_minute=end,
+            label=f"{fmt_clock(start)} – {fmt_clock(end)}",
+            when="now" if active else ("today" if day == now.date() else "yesterday"),
         )
 
     def _rounded(self) -> list[tuple[int, int, int, float]]:
@@ -230,6 +302,8 @@ class RelapseWindowDetector:
             avg_puffs_in_window=round(self._puffs_per_hour * lift * length / 60, 1),
             hit_days=hit,
             seen_days=seen,
+            confirmed=sum(1 for v in self._verdicts if v.accurate and self._overlaps(v, start, end)),
+            denied=sum(1 for v in self._verdicts if not v.accurate and self._overlaps(v, start, end)),
         )
 
     @property

@@ -1,10 +1,10 @@
 "use client";
 
 /**
- * Healthy vs. damaged lungs, side by side, in one small 3D scene.
+ * The user's lungs in 3D, shaded by their estimated lung damage right now.
  *
- * Both use the same model ("Realistic Human Lungs" by neshallads, CC BY 4.0). The
- * model only ships healthy pink tissue, so the damaged copy is tinted in the shader:
+ * Model: "Realistic Human Lungs" by neshallads (CC BY 4.0). It only ships healthy
+ * pink tissue, so damage is added in the shader:
  * the tissue is dulled toward grey-brown, then mottled with near-black deposits laid
  * out by 3D noise in model space (so the patches follow the surface, not the UV seams).
  */
@@ -107,7 +107,7 @@ function Lungs({ x, severity }: { x: number; severity: number }) {
 }
 
 export default function LungsViewer3D({
-  severity = 0.88,
+  severity = 0.5,
   paused = false,
 }: {
   severity?: number;
@@ -117,7 +117,7 @@ export default function LungsViewer3D({
     <Canvas
       frameloop={paused ? "never" : "always"}
       dpr={[1, 2]}
-      camera={{ fov: 30, position: [0, 0.05, 5.3] }}
+      camera={{ fov: 30, position: [0, -0.15, 4.4] }}
       gl={{ antialias: true, alpha: true }}
     >
       <ambientLight intensity={0.55} />
@@ -129,8 +129,7 @@ export default function LungsViewer3D({
         color="#ffd9cc"
       />
       <Suspense fallback={null}>
-        <Lungs x={-1.25} severity={0} />
-        <Lungs x={1.25} severity={severity} />
+        <Lungs x={0} severity={Math.round(severity * 100) / 100} />
       </Suspense>
     </Canvas>
   );

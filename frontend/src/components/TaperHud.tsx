@@ -1,6 +1,6 @@
 "use client";
 
-import type { Dashboard, DuePrompt, NewsCard, TodoItem } from "@/lib/types";
+import type { CravingFeedbackPrompt, Dashboard, DuePrompt, NewsCard, TodoItem } from "@/lib/types";
 import { ledHex } from "@/lib/led";
 import { period } from "@/lib/format";
 import type { SectionKey } from "@/lib/focus";
@@ -35,6 +35,7 @@ export default function TaperHud({
   onOpenTasks,
   anchor,
   onOpenSection,
+  onCravingFeedback,
 }: {
   data: Dashboard;
   todos: TodoItem[];
@@ -47,6 +48,7 @@ export default function TaperHud({
   onOpenTasks: () => void;
   anchor: number;
   onOpenSection: (k: SectionKey) => void;
+  onCravingFeedback: (p: CravingFeedbackPrompt, accurate: boolean) => Promise<boolean>;
 }) {
   const { usage, pace, device } = data.taper;
   const led = ledHex(usage.remaining_pct);
@@ -165,7 +167,7 @@ export default function TaperHud({
 
       {/* laptop: craving times and days under the limit on the right (hidden while a section panel covers it) */}
       {!panelOpen && (
-        <RightRail data={data} anchor={anchor} onOpen={onOpenSection} />
+        <RightRail data={data} anchor={anchor} onOpen={onOpenSection} onFeedback={onCravingFeedback} />
       )}
 
       {/* desktop: news sits in the bottom-left corner, clear of the vape */}

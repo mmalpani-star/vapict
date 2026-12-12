@@ -27,6 +27,11 @@ function plain(d: LungDriver, lung: LungInsight): string {
   }
 }
 
+/** How dark to draw the lungs: 0 = healthy pink, ~0.9 = heavily stained (estimates run 0–35%). */
+function lungSeverity(lossPct: number): number {
+  return Math.min(0.92, Math.max(0, 0.15 + lossPct / 10));
+}
+
 /** 03 Lung health */
 export default function LungSection({
   data,
@@ -43,14 +48,14 @@ export default function LungSection({
     <div>
       <div className="mb-7">
         <div className="relative h-[280px] border border-hair bg-[radial-gradient(ellipse_at_center,rgb(255_255_255/0.05),transparent_70%)]">
-          <LungsViewer3D />
-          <div className="pointer-events-none absolute inset-x-0 bottom-2.5 grid grid-cols-2 text-center font-mono text-[11px] tracking-[0.12em] uppercase">
-            <span className="text-[#ff9a8a]">Healthy lungs</span>
-            <span className="text-paper/80">Damaged lungs</span>
-          </div>
+          <LungsViewer3D severity={lungSeverity(data.loss_pct)} />
+          <p className="pointer-events-none absolute inset-x-0 top-2.5 text-center font-mono text-[11px] tracking-[0.12em] text-paper/80 uppercase">
+            Your lungs now
+          </p>
         </div>
         <p className="mt-2 text-[12px] text-dim">
-          Illustration of long-term damage, not a scan of your lungs. 3D model:{" "}
+          The darker they look, the more damage Vapict estimates. An
+          illustration, not a scan. 3D model:{" "}
           <a
             href="https://sketchfab.com/3d-models/realistic-human-lungs-ce09f4099a68467880f46e61eb9a3531"
             target="_blank"

@@ -32,6 +32,7 @@ Notifications are controlled by **two independent on/off switches** in the bell 
 * It needs at least 3 days and 8 answers before it shows anything.
 * The smoothing width is picked for you by leave-one-day-out validation: each day is predicted from your other days and scored against what you actually reported.
 * A craving time is only kept if it repeats: on at least half the days Vapict saw that time, you vaped faster than your own average there. The app shows this as "Happened on 3 of the 3 days Vapict checked".
+* Vapict asks whether it got each craving time right ("Are you craving right now?" during one, or "Was 3:45 PM – 5:15 PM a craving time for you today?" after). The question sits in the top-right card on wide screens and in Craving times on phones. Your answer overrides what the check-ins said for that day, so a few "No"s drop a wrong time and a "Yes" keeps a right one. The app shows how often it was right by your answers.
 
 **Craving alerts · during craving times** (`intervention_enabled`). Once your craving times are learned, this switch unlocks.
 * The alert arrives as each craving time starts.
@@ -166,6 +167,7 @@ frontend/src/
 | POST | `/api/auth/login` | `username`, `password`: returns the profile id and a token |
 | GET | `/api/auth/me` · POST `/api/auth/logout` | Who this token belongs to · end this device's session |
 | POST | `/api/auth/password` | `current_password`, `new_password`: change the signed-in account's password |
+| POST | `/api/craving/feedback` | `user_id`, `day`, `start_minute`, `end_minute`, `accurate`: say whether a predicted craving time was right (today back to 2 days ago; answering again changes the answer) |
 | GET | `/api/push/config` | Whether Web Push is on, and the VAPID public key |
 | POST | `/api/push/subscribe` · `/api/push/unsubscribe` | Register this browser for notifications on a profile · remove it |
 | POST | `/api/push/test` | Push the craving alert as it reads now to every device on the profile |
@@ -195,7 +197,7 @@ Interactive docs: http://localhost:8000/docs
 
 ## Tests
 
-`make test` runs the backend suite (31 tests) against a fake clock:
+`make test` runs the backend suite (36 tests) against a fake clock:
 * presets;
 * validation and idempotent check-ins;
 * gap filling;

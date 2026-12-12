@@ -1,6 +1,6 @@
 "use client";
 
-import type { Dashboard } from "@/lib/types";
+import type { Dashboard, CravingFeedbackPrompt } from "@/lib/types";
 import { SECTIONS, sectionMeta, type SectionKey } from "@/lib/focus";
 import VapeLifeSection from "./sections/VapeLifeSection";
 import CravingSection from "./sections/CravingSection";
@@ -18,6 +18,7 @@ export default function SectionPanel({
   onStartNew,
   onStartAlerts,
   onOpenTasks,
+  onCravingFeedback,
 }: {
   section: SectionKey;
   data: Dashboard;
@@ -28,6 +29,7 @@ export default function SectionPanel({
   onStartNew: () => void;
   onStartAlerts: () => void;
   onOpenTasks: () => void;
+  onCravingFeedback: (p: CravingFeedbackPrompt, accurate: boolean) => Promise<boolean>;
 }) {
   const meta = sectionMeta(section);
   const i = data.insights;
@@ -55,6 +57,7 @@ export default function SectionPanel({
             anchor={anchor}
             onStartAlerts={onStartAlerts}
             onOpenTasks={onOpenTasks}
+            onFeedback={onCravingFeedback}
           />
         )}
         {section === "lung" && <LungSection data={i.lung} prev={prev?.insights.lung} />}

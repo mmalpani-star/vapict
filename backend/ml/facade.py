@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from core.clock import local_naive, zone
 from core.config import MODEL_DIR
-from core.database import CohortStat
+from core.database import CohortStat, CravingFeedback
 from domain.errors import Conflict
 from domain.notification_scheduler import CravingWindowSpec
 from domain.taper_engine import TaperService, UsageSnapshot
@@ -30,7 +30,7 @@ from ml.depletion_forecaster import DepletionForecaster
 from ml.lung_impact import LungImpactModel
 from ml.news_curator import NewsCurator
 from ml.reference_cohort import LUNG_FEATURES
-from ml.relapse_windows import RelapseWindowDetector
+from ml.relapse_windows import RelapseWindowDetector, WindowVerdict
 from schemas import Insights, NewsCard, NewsFeed
 
 LUNG_MODEL_PATH = MODEL_DIR / "lung_impact_model.joblib"
@@ -116,9 +116,10 @@ class AnalyticsFacade:
             raise Conflict("Start a vape first to see your insights.")
         return snap
 
-    @staticmethod
-    def _detector(snap: UsageSnapshot) -> RelapseWindowDetector:
-        return RelapseWindowDetector().fit(snap.checkins, snap.tz_name, snap.now)
+    def _detector(self, snap: UsageSnapshot) -> RelapseWindowDetector:
+        rows = self._session.query(CravingFeedback).filter(CravingFeedback.user_id == snap.user_id).all()
+        verdicts = [WindowVerdict(r.day, r.start_minute, r.end_minute, r.accurate) for r in rows]
+        return RelapseWindowDetector().fit(snap.checkins, snap.tz_name, snap.now, verdicts)
 
     @staticmethod
     def _habit_features(snap: UsageSnapshot) -> dict:

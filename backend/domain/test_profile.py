@@ -88,7 +88,7 @@ def _in_daily_band(start: datetime, end: datetime, band_start: datetime) -> bool
 
 def delete_profile(session: Session, username: str) -> int:
     """Delete a login and everything stored for its profile. Returns rows removed."""
-    from core.database import Account, AuthSession, Checkin, Device, PushSubscription, TodoItem
+    from core.database import Account, AuthSession, Checkin, CravingFeedback, Device, PushSubscription, TodoItem
 
     account = session.query(Account).filter(Account.username == username.strip().lower()).one_or_none()
     if account is None:
@@ -96,7 +96,7 @@ def delete_profile(session: Session, username: str) -> int:
     uid = account.user_id
     removed = 0
     # children first: Postgres enforces the foreign keys
-    for model in (Checkin, TodoItem, PushSubscription, AuthSession, Device, Account, NotificationSettings):
+    for model in (Checkin, CravingFeedback, TodoItem, PushSubscription, AuthSession, Device, Account, NotificationSettings):
         removed += session.query(model).filter(model.user_id == uid).delete(synchronize_session=False)
     removed += session.query(User).filter(User.id == uid).delete(synchronize_session=False)
     session.commit()

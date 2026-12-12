@@ -10,6 +10,7 @@ cohort_stats           reference population for the lung model and the percentil
 news_articles          curated studies + live RSS items for the NewsCurator
 accounts               optional username + password for a profile (scrypt hash)
 auth_sessions          signed-in devices (SHA-256 of the bearer token)
+craving_feedback       "Was this a craving time for you?" answers per window and day
 push_subscriptions     Web Push endpoints (laptop browser, iPhone Home Screen app) per profile
 """
 from __future__ import annotations
@@ -18,6 +19,7 @@ from sqlalchemy import (
     event,
     Boolean,
     Column,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -161,6 +163,21 @@ class AuthSession(Base):
     last_used_at = Column(DateTime, nullable=False, default=utcnow)
 
     __table_args__ = (Index("ix_auth_sessions_user", "user_id"),)
+
+
+class CravingFeedback(Base):
+    """The user's own answer to "was this predicted craving time right?" for one day."""
+
+    __tablename__ = "craving_feedback"
+    __table_args__ = (UniqueConstraint("user_id", "day", "start_minute", name="uq_craving_feedback"),)
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(String(64), ForeignKey("users.id"), nullable=False, index=True)
+    day = Column(Date, nullable=False)  # local date the window started on
+    start_minute = Column(Integer, nullable=False)
+    end_minute = Column(Integer, nullable=False)
+    accurate = Column(Boolean, nullable=False)
+    created_at = Column(DateTime, nullable=False, default=utcnow)
 
 
 class PushSubscription(Base):

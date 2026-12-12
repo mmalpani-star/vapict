@@ -5,7 +5,7 @@ hand routers finished, read-only data and nothing leaks from the ORM or ML layer
 """
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -279,6 +279,8 @@ class CravingWindowOut(Frozen):
     avg_puffs_in_window: float
     hit_days: int = Field(0, description="Days you vaped more than usual in this window")
     seen_days: int = Field(0, description="Days Vapict had check-ins covering this window")
+    confirmed: int = Field(0, description="Times you said this craving time was right")
+    denied: int = Field(0, description="Times you said it wasn't")
 
 
 class CravingInsight(Frozen):
@@ -291,6 +293,27 @@ class CravingInsight(Frozen):
     windows: list[CravingWindowOut]
     hourly_profile: list[float]
     now_minute: int
+    feedback_prompt: Optional["CravingFeedbackPrompt"] = Field(
+        None, description="A recent craving time to ask about: was it right?"
+    )
+    feedback_yes: int = Field(0, description="Answers saying a predicted craving time was right")
+    feedback_total: int = Field(0, description="All answers about predicted craving times")
+
+
+class CravingFeedbackPrompt(Frozen):
+    day: date
+    start_minute: int
+    end_minute: int
+    label: str
+    when: Literal["now", "today", "yesterday"]
+
+
+class CravingFeedbackRequest(BaseModel):
+    user_id: str = UserId
+    day: date
+    start_minute: int = Field(ge=0, lt=1440)
+    end_minute: int = Field(ge=0, lt=1440)
+    accurate: bool
 
 
 class ForecastInsight(Frozen):

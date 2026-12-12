@@ -206,6 +206,18 @@ export interface CravingWindow {
   /** Days you vaped more than usual in this window, out of the days Vapict saw it. */
   hit_days: number;
   seen_days: number;
+  /** Times you said this craving time was right / wrong. */
+  confirmed: number;
+  denied: number;
+}
+
+/** A recent predicted craving time to ask about: "was this a craving time for you?" */
+export interface CravingFeedbackPrompt {
+  day: string;
+  start_minute: number;
+  end_minute: number;
+  label: string;
+  when: "now" | "today" | "yesterday";
 }
 
 export interface CravingInsight {
@@ -218,6 +230,9 @@ export interface CravingInsight {
   windows: CravingWindow[];
   hourly_profile: number[];
   now_minute: number;
+  feedback_prompt: CravingFeedbackPrompt | null;
+  feedback_yes: number;
+  feedback_total: number;
 }
 
 export interface ForecastInsight {

@@ -274,6 +274,7 @@ export default function Home() {
             onOpenTasks={() => setTasksOpen(true)}
             anchor={anchor}
             onOpenSection={(k) => openSection(k)}
+            onCravingFeedback={session.answerCravingFeedback}
             panelOpen={!!open && isDesktop}
             showHint={!open && guideStep === null && modelReady}
             onLog={() => session.openCheckin()}
@@ -299,6 +300,7 @@ export default function Home() {
               onStartNew={() => setOnboarding("replace")}
               onStartAlerts={() => session.setInterventionEnabled(true)}
               onOpenTasks={() => setTasksOpen(true)}
+              onCravingFeedback={session.answerCravingFeedback}
             />
           )}
         </aside>

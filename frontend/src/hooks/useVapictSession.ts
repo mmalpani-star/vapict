@@ -15,7 +15,7 @@ import {
   type Platform,
   type PushState,
 } from "@/services/nativeNotifications";
-import type { CheckinInput, Dashboard, NewTodoInput, Preset, ScheduleInput, StartVapeInput } from "@/lib/types";
+import type { CheckinInput, CravingFeedbackPrompt, Dashboard, NewTodoInput, Preset, ScheduleInput, StartVapeInput } from "@/lib/types";
 
 /** "login": this profile is saved to an account and this device's login is missing or expired. */
 export type SessionStatus = "loading" | "onboarding" | "ready" | "error" | "login";
@@ -356,6 +356,22 @@ export function useVapictSession() {
     return p;
   }, [dashboard]);
 
+  /** "Was this a craving time for you?" The craving model learns from the answer. */
+  const answerCravingFeedback = useCallback(
+    async (p: CravingFeedbackPrompt, accurate: boolean): Promise<boolean> => {
+      try {
+        await apiClient.cravingFeedback(userId.current, p, accurate);
+        say(accurate ? "Thanks. Vapict will keep watching that time." : "Thanks. Vapict will rethink that craving time.");
+        await refresh();
+        return true;
+      } catch (e) {
+        setError((e as Error).message);
+        return false;
+      }
+    },
+    [refresh, say],
+  );
+
   const sendTestNotification = useCallback(async () => {
     if (notificationBridge.pushState() === "on") {
       try {
@@ -402,6 +418,7 @@ export function useVapictSession() {
     setInterventionEnabled,
     requestNotificationPermission,
     sendTestNotification,
+    answerCravingFeedback,
     refresh,
   };
 }

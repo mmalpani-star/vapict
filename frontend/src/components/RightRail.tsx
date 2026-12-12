@@ -1,6 +1,7 @@
 "use client";
 
-import type { CravingWindow, Dashboard, DayResult } from "@/lib/types";
+import type { CravingFeedbackPrompt, CravingWindow, Dashboard, DayResult } from "@/lib/types";
+import CravingFeedbackAsk from "./CravingFeedbackAsk";
 import type { SectionKey } from "@/lib/focus";
 import { fmtHM, useCountdown } from "./ui";
 
@@ -23,10 +24,12 @@ export default function RightRail({
   data,
   anchor,
   onOpen,
+  onFeedback,
 }: {
   data: Dashboard;
   anchor: number;
   onOpen: (k: SectionKey) => void;
+  onFeedback: (p: CravingFeedbackPrompt, accurate: boolean) => Promise<boolean>;
 }) {
   const craving = data.insights.craving;
   const next = [...craving.windows].sort((a, b) =>
@@ -40,12 +43,17 @@ export default function RightRail({
 
   return (
     <>
-      {/* top right: craving times */}
-      <button
-        onClick={() => onOpen("relapse")}
-        className="pointer-events-auto absolute top-6 right-6 hidden w-[300px] border border-hair bg-ink/80 px-4 py-3.5 text-left backdrop-blur-sm transition-colors hover:border-paper/30 xl:block"
-      >
-        <Kicker>Your craving times</Kicker>
+      {/* top right: craving times, and "was it right?" so the model learns how accurate it is */}
+      <div className="pointer-events-auto absolute top-6 right-6 hidden w-[300px] border border-hair bg-ink/80 px-4 py-3.5 backdrop-blur-sm xl:block">
+        <div className="flex items-baseline justify-between gap-3">
+          <Kicker>Your craving times</Kicker>
+          <button
+            onClick={() => onOpen("relapse")}
+            className="font-mono text-[10px] tracking-[0.1em] text-mute uppercase hover:text-paper"
+          >
+            Details →
+          </button>
+        </div>
         {craving.ready && next.length > 0 ? (
           <>
             <ul className="mt-2 space-y-2">
@@ -58,6 +66,16 @@ export default function RightRail({
                 ? "Vapict alerts you as each one starts. Have your task ready."
                 : "Turn on craving alerts in the bell menu to get a nudge as each one starts."}
             </p>
+            {craving.feedback_prompt && (
+              <div className="mt-3">
+                <CravingFeedbackAsk prompt={craving.feedback_prompt} onAnswer={onFeedback} />
+              </div>
+            )}
+            {craving.feedback_total > 0 && (
+              <p className="mt-2 text-[12px] text-dim">
+                Right {craving.feedback_yes} of {craving.feedback_total} times, by your answers.
+              </p>
+            )}
           </>
         ) : (
           <>
@@ -78,7 +96,7 @@ export default function RightRail({
             </p>
           </>
         )}
-      </button>
+      </div>
 
       {/* bottom right: days under the limit */}
       <button

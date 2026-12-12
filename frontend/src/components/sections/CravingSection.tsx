@@ -1,6 +1,7 @@
 "use client";
 
-import type { CravingInsight, NotificationSettings } from "@/lib/types";
+import type { CravingFeedbackPrompt, CravingInsight, NotificationSettings } from "@/lib/types";
+import CravingFeedbackAsk from "../CravingFeedbackAsk";
 import { Eyebrow, fmtHM, useCountdown } from "../ui";
 
 function partOfDay(minute: number): string {
@@ -52,12 +53,14 @@ export default function CravingSection({
   anchor,
   onStartAlerts,
   onOpenTasks,
+  onFeedback,
 }: {
   data: CravingInsight;
   settings: NotificationSettings;
   anchor: number;
   onStartAlerts: () => void;
   onOpenTasks: () => void;
+  onFeedback: (p: CravingFeedbackPrompt, accurate: boolean) => Promise<boolean>;
 }) {
   if (!data.ready) {
     const pct = Math.round(data.progress * 100);
@@ -119,6 +122,18 @@ export default function CravingSection({
           <span>Evening</span>
         </div>
       </div>
+
+      {(data.feedback_prompt || data.feedback_total > 0) && (
+        <div className="mt-6">
+          {data.feedback_prompt && <CravingFeedbackAsk prompt={data.feedback_prompt} onAnswer={onFeedback} />}
+          {data.feedback_total > 0 && (
+            <p className="mt-2 text-[13px] text-mute">
+              Vapict was right {data.feedback_yes} of {data.feedback_total} times, by your answers. Each answer makes these times more
+              accurate.
+            </p>
+          )}
+        </div>
+      )}
 
       <div className="mt-8 border-t border-hair pt-5">
         {alertsOn ? (
